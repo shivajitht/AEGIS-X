@@ -1,0 +1,120 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #030712;
+    color: #f1f5f9;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(34, 211, 238, 0.25) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: rgba(34, 211, 238, 0.25);
+    border-radius: 9999px;
+  }
+}
+
+.aegis-grid-bg {
+  background-color: #030712;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% 10%, rgba(14, 165, 233, 0.12), transparent 55%),
+    radial-gradient(ellipse 65% 45% at 88% 85%, rgba(59, 130, 246, 0.10), transparent 55%),
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 42px 42px, 42px 42px;
+}
+
+.glass-panel {
+  position: relative;
+  background: linear-gradient(155deg, rgba(10, 24, 48, 0.80) 0%, rgba(4, 11, 24, 0.74) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(56, 189, 248, 0.20);
+  box-shadow: inset 0 1px 0 rgba(103, 232, 249, 0.14), 0 12px 34px -18px rgba(0, 0, 0, 0.75);
+}
+
+.glass-panel-hover {
+  transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
+}
+
+.glass-panel-hover:hover {
+  border-color: rgba(34, 211, 238, 0.50);
+  box-shadow:
+    inset 0 1px 0 rgba(103, 232, 249, 0.26),
+    0 0 32px -8px rgba(34, 211, 238, 0.34);
+  transform: translateY(-1px);
+}
+
+.hud-corner-glow {
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.2), 0 0 28px -6px rgba(34, 211, 238, 0.3);
+}
+
+.scanline-overlay {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 3px,
+    rgba(34, 211, 238, 0.015) 4px
+  );
+  pointer-events: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: pulseRing 2s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot::after {
+    animation: none;
+  }
+}
+
+/* React Flow dark theme override */
+.react-flow__controls button {
+  background: #0a1428 !important;
+  color: #22d3ee !important;
+  border-color: rgba(34, 211, 238, 0.25) !important;
+}
+.react-flow__minimap {
+  background: #060d1f !important;
+  border: 1px solid rgba(34, 211, 238, 0.2) !important;
+}

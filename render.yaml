@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: aegis-x-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: AEGIS_ENV
+        value: production
+      - key: AEGIS_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://aegis-x.vercel.app
+      - key: CORS_ORIGIN_REGEX
+        value: ^https://aegis-x(-[a-z0-9-]+)?\.vercel\.app$
+      - key: DATABASE_URL
+        value: sqlite:////tmp/aegis_x.db
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "720"
