@@ -1,9 +1,52 @@
-import React, { useMemo, useState } from 'react';
-import { Eye, EyeOff, RotateCcw, Tag } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertOctagon,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Eye,
+  EyeOff,
+  GitBranch,
+  Layers,
+  Pause,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  Tag,
+  TrainFront,
+  Zap,
+} from 'lucide-react';
+import { api } from '../services/api';
 import { useSystem } from '../contexts/SystemContext';
 import { DigitalTwin3D } from '../digital-twin/DigitalTwin3D';
-import { GlassCard, SECTOR_META, SectionHeader } from '../components/UI';
-import type { Sector } from '../types';
+import {
+  CAMERA_PRESETS,
+  type CameraPresetKey,
+  type ConnectionLevel,
+  type TwinLayerMode,
+  type TwinOverlayMode,
+} from '../digital-twin/metroLayout';
+import { GlassCard, SectionHeader } from '../components/UI';
+
+const OVERLAY_MODES: { key: TwinOverlayMode; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { key: 'health', label: 'Health', icon: Activity },
+  { key: 'risk', label: 'Risk Map', icon: ShieldAlert },
+  { key: 'dependency', label: 'Dependencies', icon: GitBranch },
+  { key: 'simulation', label: 'Simulation', icon: AlertOctagon },
+  { key: 'power', label: 'Power Net', icon: Zap },
+  { key: 'water', label: 'Water Net', icon: Droplets },
+  { key: 'transport', label: 'Transport', icon: TrainFront },
+  { key: 'emergency', label: 'Emergency', icon: ShieldCheck },
+];
+
+const LAYER_MODES: { key: TwinLayerMode; label: string }[] = [
+  { key: 'surface', label: 'Surface' },
+  { key: 'underground', label: 'Underground' },
+  { key: 'combined', label: 'Combined' },
+];
 
 export const DigitalTwinPage: React.FC = () => {
   const {
@@ -14,32 +57,125 @@ export const DigitalTwinPage: React.FC = () => {
     reducedMotion,
     activeSimulation,
     simStepIndex,
+    setSimStepIndex,
     setActiveSimulation,
     simNodeStatusOverrides,
+    pushToast,
   } = useSystem();
-  const [sectorFilter, setSectorFilter] = useState<'all' | Sector>('all');
+
+  const [overlayMode, setOverlayMode] = useState<TwinOverlayMode>('health');
+  const [layerMode, setLayerMode] = useState<TwinLayerMode>('surface');
+  const [connectionLevel, setConnectionLevel] = useState<ConnectionLevel>('standard');
   const [showLabels, setShowLabels] = useState(true);
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetKey | null>(null);
+  const [cameraPresetToken, setCameraPresetToken] = useState(0);
+  const [playingSim, setPlayingSim] = useState(false);
 
-  const visibleNodes = useMemo(
-    () => (sectorFilter === 'all' ? nodes : nodes.filter((n) => n.sector === sectorFilter)),
-    [nodes, sectorFilter]
-  );
+  // Real backend risk scores & SPOF sets for Risk Map overlay
+  const [riskScores, setRiskScores] = useState<Record<string, number>>({});
+  const [spofCodes, setSpofCodes] = useState<Set<string>>(new Set());
 
-  const visibleEdges = useMemo(() => {
-    const idSet = new Set(visibleNodes.map((n) => n.id));
-    return edges.filter((e) => idSet.has(e.source_id) && idSet.has(e.target_id));
-  }, [edges, visibleNodes]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [predRes, vulnRes] = await Promise.all([api.getPredictions(24), api.getVulnerability()]);
+        if (cancelled) return;
+        const rMap: Record<string, number> = {};
+        predRes.items.forEach((p) => {
+          rMap[p.node_code] = p.risk_score;
+        });
+        // Merge vulnerability score if no prediction exists
+        vulnRes.nodes.forEach((v) => {
+          if (rMap[v.code] === undefined) rMap[v.code] = v.vulnerability_score;
+        });
+        setRiskScores(rMap);
+        setSpofCodes(new Set(vulnRes.single_points_of_failure.map((s) => s.code)));
+      } catch {
+        // leave empty cleanly if backend unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [nodes.length]);
+
+  // Auto-switch to simulation overlay when a simulation runs
+  useEffect(() => {
+    if (activeSimulation) setOverlayMode('simulation');
+  }, [activeSimulation]);
+
+  // Playback timer for inline simulation scrubber
+  useEffect(() => {
+    if (!playingSim || !activeSimulation) return;
+    const total = activeSimulation.timeline.length;
+    if (total <= 1) return;
+    const id = window.setInterval(() => {
+      setSimStepIndex((prev) => {
+        if (prev + 1 >= total) {
+          setPlayingSim(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, 1250);
+    return () => window.clearInterval(id);
+  }, [playingSim, activeSimulation, setSimStepIndex]);
 
   const currentStep = activeSimulation?.timeline[simStepIndex] || null;
 
+  const triggerPreset = (key: CameraPresetKey) => {
+    if (key === 'underground') setLayerMode('underground');
+    else if (layerMode === 'underground') setLayerMode('surface');
+    setCameraPreset(key);
+    setCameraPresetToken((v) => v + 1);
+  };
+
+  const handleQuickSim = async () => {
+    const targetNode =
+      (selectedNodeId && nodes.find((n) => n.id === selectedNodeId)) ||
+      nodes.find((n) => n.code === 'PWR-02') ||
+      nodes[0];
+    if (!targetNode) return;
+    try {
+      const sim = await api.runSimulation({
+        name: `Twin Cascade: ${targetNode.code}`,
+        initial_node_id: targetNode.id,
+        severity: 0.85,
+        recovery_enabled: true,
+        max_steps: 8,
+      });
+      setActiveSimulation(sim);
+      setSimStepIndex(0);
+      setOverlayMode('simulation');
+      setPlayingSim(true);
+      pushToast('warning', `Cascade simulation launched on ${targetNode.code} (${sim.total_affected} affected).`);
+    } catch (err: any) {
+      pushToast('error', err.message);
+    }
+  };
+
+  const visibleSummary = useMemo(() => {
+    const crit = nodes.filter((n) => (simNodeStatusOverrides?.[n.code] || n.status) === 'CRITICAL').length;
+    const warn = nodes.filter((n) => (simNodeStatusOverrides?.[n.code] || n.status) === 'WARNING').length;
+    return `${nodes.length} Assets · ${edges.length} Links · ${spofCodes.size} SPOFs · ${crit} CRIT / ${warn} WARN`;
+  }, [nodes, edges, spofCodes, simNodeStatusOverrides]);
+
   return (
-    <div className="flex h-[calc(100vh-5.5rem)] flex-col gap-3">
+    <div className="flex h-[calc(100vh-5.5rem)] flex-col gap-2.5">
       <SectionHeader
-        title="3D Digital Twin"
-        badge={activeSimulation ? `Sim Sync: ${currentStep?.time_label || 'T+0'}` : 'Live Sandbox Topology'}
-        subtitle="Interactive metropolitan infrastructure twin. Orbit, pan, pinch-to-zoom, and select assets to highlight cross-sector dependencies."
+        title="City-Scale 3D Digital Twin"
+        badge={activeSimulation ? `Sim Sync: ${currentStep?.time_label || 'T+0'}` : visibleSummary}
+        subtitle="Unified metropolitan critical infrastructure twin with surface & subterranean utility layers, 8 intelligence overlays, and live cascading simulations."
         actions={
           <>
+            <button
+              onClick={handleQuickSim}
+              className="flex items-center gap-1.5 rounded-lg border border-rose-400/45 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+            >
+              <AlertOctagon className="h-3.5 w-3.5" />
+              Run Failure Sim
+            </button>
             <button
               onClick={() => setShowLabels(!showLabels)}
               className="flex items-center gap-1.5 rounded-lg border border-cyan-500/25 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/50"
@@ -49,87 +185,170 @@ export const DigitalTwinPage: React.FC = () => {
             </button>
             {activeSimulation && (
               <button
-                onClick={() => setActiveSimulation(null)}
+                onClick={() => {
+                  setPlayingSim(false);
+                  setActiveSimulation(null);
+                  setOverlayMode('health');
+                }}
                 className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Exit Sim Overlay
+                Exit Sim
               </button>
             )}
-            <button
-              onClick={() => setSelectedNodeId(null)}
-              className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-300 hover:border-cyan-400/40"
-            >
-              Clear Selection
-            </button>
           </>
         }
       />
 
-      {/* Sector filter pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={() => setSectorFilter('all')}
-          className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-            sectorFilter === 'all'
-              ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-              : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:text-white'
-          }`}
-        >
-          All Sectors ({nodes.length})
-        </button>
-        {(['power', 'water', 'healthcare', 'transport', 'emergency'] as Sector[]).map((sec) => {
-          const m = SECTOR_META[sec];
-          const Icon = m.icon;
-          const active = sectorFilter === sec;
-          return (
-            <button
-              key={sec}
-              onClick={() => setSectorFilter(sec)}
-              className="flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition"
-              style={{
-                color: active ? '#fff' : m.color,
-                backgroundColor: active ? `${m.color}33` : 'rgba(15,23,42,0.6)',
-                borderColor: active ? m.color : 'rgba(51,65,85,0.7)',
-              }}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {m.short}
-            </button>
-          );
-        })}
+      {/* Row 1: 8 Intelligence Overlays + 3 Layer Modes */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {OVERLAY_MODES.map((m) => {
+            const Icon = m.icon;
+            const active = overlayMode === m.key;
+            return (
+              <button
+                key={m.key}
+                onClick={() => setOverlayMode(m.key)}
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  active
+                    ? 'border-cyan-300 bg-cyan-500/25 text-white shadow-glow'
+                    : 'border-slate-700/80 bg-slate-900/65 text-slate-300 hover:border-cyan-400/50 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3 w-3" />
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Terrain Layer + Connection Visibility Level */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-0.5 rounded-full border border-cyan-500/25 bg-[#020c1e]/80 p-0.5">
+            {(['minimal', 'standard', 'detailed'] as ConnectionLevel[]).map((lvl) => (
+              <button
+                key={lvl}
+                onClick={() => setConnectionLevel(lvl)}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize transition ${
+                  connectionLevel === lvl ? 'bg-blue-500/35 text-blue-100' : 'text-slate-400 hover:text-white'
+                }`}
+                title="Connection line visibility level"
+              >
+                {lvl}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 rounded-full border border-cyan-500/25 bg-[#020c1e]/80 p-0.5">
+            <Layers className="ml-2 mr-1 h-3.5 w-3.5 text-cyan-400" />
+            {LAYER_MODES.map((l) => (
+              <button
+                key={l.key}
+                onClick={() => setLayerMode(l.key)}
+                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition ${
+                  layerMode === l.key
+                    ? 'bg-cyan-500/30 text-cyan-100'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* Main 3D viewport */}
+      {/* Main 3D Viewport */}
       <GlassCard className="relative flex-1 overflow-hidden p-1.5">
         <DigitalTwin3D
-          nodes={visibleNodes}
-          edges={visibleEdges}
+          nodes={nodes}
+          edges={edges}
           selectedNodeId={selectedNodeId}
           onSelectNode={(id) => setSelectedNodeId(id || null)}
           statusOverrides={simNodeStatusOverrides}
           healthOverrides={currentStep?.node_healths || null}
+          riskScores={riskScores}
+          spofCodes={spofCodes}
+          overlayMode={overlayMode}
+          layerMode={layerMode}
+          connectionLevel={connectionLevel}
+          cameraPreset={cameraPreset}
+          cameraPresetToken={cameraPresetToken}
           reducedMotion={reducedMotion}
           showLabels={showLabels}
         />
       </GlassCard>
 
-      {/* Quick asset selector strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <Tag className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-        {visibleNodes.map((n) => (
-          <button
-            key={n.id}
-            onClick={() => setSelectedNodeId(n.id)}
-            className={`shrink-0 rounded-md border px-2 py-1 font-mono text-[10px] transition ${
-              selectedNodeId === n.id
-                ? 'border-cyan-400 bg-cyan-500/20 text-white'
-                : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-slate-100'
-            }`}
-          >
-            {n.code}
-          </button>
-        ))}
+      {/* Inline Simulation Timeline Scrubber (when active) */}
+      {activeSimulation && currentStep && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-950/25 px-3 py-2 pr-44 text-xs backdrop-blur">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSimStepIndex(Math.max(0, simStepIndex - 1))}
+              className="rounded border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-cyan-400"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => setPlayingSim(!playingSim)}
+              className="flex items-center gap-1 rounded border border-cyan-400/50 bg-cyan-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-cyan-100"
+            >
+              {playingSim ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              {playingSim ? 'Pause' : 'Play'}
+            </button>
+            <button
+              onClick={() => setSimStepIndex(Math.min(activeSimulation.timeline.length - 1, simStepIndex + 1))}
+              className="rounded border border-slate-700 bg-slate-900 p-1 text-slate-200 hover:border-cyan-400"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+            <span className="font-mono text-[11px] font-bold text-rose-200">
+              {currentStep.time_label} · {activeSimulation.name}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 font-mono text-[10.5px]">
+            <span className="text-rose-300">CRIT: {currentStep.active_critical}</span>
+            <span className="text-amber-300">WARN: {currentStep.active_warning}</span>
+            <span className="text-sky-300">REC: {currentStep.active_recovery}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Camera Presets + Quick Asset Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto">
+          <Camera className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+          {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
+            <button
+              key={key}
+              onClick={() => triggerPreset(key)}
+              className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
+                cameraPreset === key
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                  : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-white'
+              }`}
+            >
+              {CAMERA_PRESETS[key].label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 pr-44">
+          <Tag className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+          {nodes.map((n) => (
+            <button
+              key={n.id}
+              onClick={() => setSelectedNodeId(n.id)}
+              className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px] transition ${
+                selectedNodeId === n.id
+                  ? 'border-cyan-400 bg-cyan-500/20 text-white'
+                  : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-white'
+              }`}
+            >
+              {n.code}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

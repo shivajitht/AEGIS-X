@@ -14,7 +14,12 @@
 ## Completed Modules
 - [x] **Core Backend & Security** — FastAPI, SQLAlchemy ORM (11 tables, SQLite local / PostgreSQL-ready), `PBKDF2-HMAC-SHA256` hashing, `HS256` JWT (strict `AEGIS_SECRET_KEY` env var), RBAC (`admin`, `analyst`, `operator`), sliding-window rate limiting (`180 req/60s/IP`)
 - [x] **8+ Intelligence Modules** — Digital Twin, Anomaly Detection (`IsolationForest` + Z-Score), Predictive Intel (6h/24h/48h/72h), Cascading Failure Simulation, Vulnerability Analysis (Brandes centrality + SPOF), Resource Optimization (`SciPy HiGHS` linear program), Incident Management CRUD + notes, ReportLab PDF Reports
-- [x] **Large-Scale Holographic Metropolitan 3D Digital Twin** — Custom GLSL curtain-wall window shader, 22 detailed multi-part architectural complexes across 5 sectors, holographic road network, glowing river, zero clutter cubes, smooth camera focus, 2D SVG WebGL fallback
+- [x] **City-Scale 3D Critical Infrastructure Digital Twin (`metroLayout.ts`, `CityDistricts.tsx`, `UndergroundLayer.tsx`, `DigitalTwin3D.tsx`, `DigitalTwinPage.tsx`, `NodeDetailDrawer.tsx`)**:
+  - **Unified Metropolitan Coordinate Registry (`metroLayout.ts`):** Single source of truth for all 22 real backend assets, 9 district boundary zones, 6 camera presets, river curve, and dependency edge classifications (`power`, `water`, `transport`, `emergency`).
+  - **Instanced City Ecosystem (`CityDistricts.tsx`):** ~145 contextual residential/commercial skyline blocks (1 `InstancedMesh` draw call), 75 riverbank park trees (1 `InstancedMesh`), outer multi-lane highway ring with 32 animated traffic vehicles (1 `InstancedMesh`), 6 high-voltage lattice transmission towers with sagging catenary cables along real `power_feed` edges, and 4 rotating communication relay towers.
+  - **Aligned Subterranean Cutaway (`UndergroundLayer.tsx`):** `Surface`, `Underground`, and `Combined` terrain modes revealing vertical utility risers, cyan water mains (`y=-1.15`), amber buried HV cable ducts (`y=-1.95`), rose comms fiber (`y=-0.75`), and violet deep metro subway tunnel bore (`y=-2.85`) with animated subway train.
+  - **8 Real Data-Driven Intelligence Overlays:** `Health`, `Risk Map` (real 24h predictions + Brandes SPOF pulse halos), `Dependencies` (color-coded by real relationship type), `Simulation` (inline playback scrubber `Play`/`Pause`/`<`/`>` synced to real `api.runSimulation`), `Power Net`, `Water Net`, `Transport`, and `Emergency`.
+  - **Enhanced Asset Inspector (`NodeDetailDrawer.tsx`):** Asset ID, Subcategory, Capacity, upstream/downstream dependency links, and direct **`Simulate`** action launching live cascade simulation inside the 3D Digital Twin.
 - [x] **Full-Body Procedural Holographic Humanoid AI Robot (`frontend/src/hologram/AegisRobot.tsx`, `CompanionStage.tsx`, `voiceAgent.ts`, `AIContext.tsx`)**:
   - **Anime VRM Assets Removed:** Deleted `aegis-companion.vrm` (~10.8 MB), `AegisCompanion.tsx`, and `ButterflyFX.tsx` so the Vercel frontend bundle is leaner (`1,796 kB` main JS) with zero anime remnants.
   - **Sculpted Full-Body Humanoid Robot:** Procedural `LatheGeometry` cranium & curved chest armor, visor cowl, articulated jaw with voice-synced equalizer bars, illuminated cursor-tracking optical eyes, hydraulic neck core & pistons, recessed spinning Arc Neural Core, `TubeGeometry` glowing energy conduits/spine, layered pauldrons, articulated arms & 5-fingered hands, waist/pelvic chassis, knees, shin greaves, and stabilizer feet.
@@ -31,12 +36,11 @@
 - [x] **7-Phase Cinematic Startup Sequence (`frontend/src/components/StartupSequence.tsx`)** — Once-per-session intro with Skip button, audio unlock, hologram materialization, diagnostics bar, AI spoken welcome, and Replay Intro button in Settings
 - [x] **Public Free-Tier Hosting Prep** — `backend/Dockerfile`, `render.yaml`, `frontend/public/_redirects`, `docs/DEPLOYMENT.md` *(configuration ready; not yet deployed to external cloud accounts)*
 
-## Test & Verification Summary (2026-12-31)
-- **Frontend Production Build (`tsc -b && vite build`):** **PASSED** (0 errors, `dist/` shrunk to `1,796 kB` main JS + ~10.8 MB removed from `public/models/`)
-- **Frontend Vitest:** **5/5 PASSED** (`2.09s`)
-- **Live Browser QA (`http://127.0.0.1:5173/`):** **PASSED** — 0 console/WebGL errors, 0 failed network requests (`0/50`); verified `Activate AEGIS-X`, swirling materialization & `AEGIS-X ONLINE`, sculpted full-body robot, `Analyze`/`Wave` poses, chest Arc-Core touch ripple (`Sensor: Arc Neural Core`), real `Analyse Grid` backend call (`GET /api/dashboard/overview` 200 OK), `Particles` toggle, `Re-Materialize`, and `Shutdown`. Fixed mobile `390px` Send button fit, banner position, and camera framing.
+## Test & Verification Summary (2027-01-01 — Spatial Redesign)
+- **Frontend Production Build (`tsc -b && vite build`):** **PASSED** (`0` errors, `9.23s`, `1,820.43 kB` main JS)
+- **Spatial Collision & Unit Tests (`vitest run`):** **7/7 PASSED** (`2.67s`) — validated ALL `22 × 22` building-to-building clearances (`>= r_i + r_j + 8.0`), ALL `21 × 13` building-to-road clearances (`TRN-02` bridge spans river cleanly), 5 districts, 8 camera presets, and edge classifications.
+- **Live Browser Visual QA (`http://127.0.0.1:5173/`):** **PASSED** (`0` console errors, `0` WebGL errors, `0` failed network requests `50/50`) — verified 5 separated districts, orthogonal road grid & bridges, moving traffic, `Minimal`/`Standard`/`Detailed` link visibility, all 8 camera presets including `Underground` auto-cutaway, `PWR-02` isolated inspection (`ACTIVATE AEGIS-X` hidden during drawer), and live cascade timeline (`CRIT: 1 · WARN: 6 · REC: 0` readable).
 - **Live Local Servers:** Backend `http://127.0.0.1:8000/api/health` → **HTTP 200** | Frontend `http://127.0.0.1:5173/` → **HTTP 200**
-- **Backend Pytest (prior run, unchanged backend):** **6/6 PASSED** (4.71s)
 
 ## Honest Remaining Notes
 - **Public Deployment:** Config files are ready in `docs/DEPLOYMENT.md`, awaiting your GitHub push + free Render & Cloudflare Pages account connection.

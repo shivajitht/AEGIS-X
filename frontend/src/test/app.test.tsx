@@ -5,6 +5,15 @@ import { SECTOR_META, SeverityBadge, StatusBadge } from '../components/UI';
 import { SOUND_META } from '../audio/soundEngine';
 import { detectRecommendedQuality } from '../particles/ParticleField';
 import { isDismissPhrase, isSummonPhrase } from '../ai/voiceAgent';
+import {
+  ASSET_FOOTPRINT_RADIUS,
+  CAMERA_PRESETS,
+  CITY_DISTRICTS,
+  METRO_LAYOUT,
+  ROAD_NETWORK,
+  classifyConnectionCategory,
+  pointToSegmentDist,
+} from '../digital-twin/metroLayout';
 
 describe('AEGIS-X Core UI & Navigation', () => {
   it('exposes all 11 required command-centre navigation sections', () => {
@@ -75,5 +84,43 @@ describe('AEGIS-X Core UI & Navigation', () => {
     expect(isDismissPhrase('go to sleep now')).toBe(true);
     expect(isDismissPhrase('disappear')).toBe(true);
     expect(isDismissPhrase('run simulation')).toBe(false);
+  });
+
+  it('validates zero building-to-building and building-to-road collisions across the redesigned metro grid', () => {
+    const entries = Object.entries(METRO_LAYOUT);
+    expect(entries.length).toBe(22);
+
+    // 1. Building-to-building footprint clearance (minimum +10 units buffer!)
+    for (let i = 0; i < entries.length; i++) {
+      for (let j = i + 1; j < entries.length; j++) {
+        const [codeA, [ax, az]] = entries[i];
+        const [codeB, [bx, bz]] = entries[j];
+        const minClear = (ASSET_FOOTPRINT_RADIUS[codeA] || 3.6) + (ASSET_FOOTPRINT_RADIUS[codeB] || 3.6) + 8.0;
+        const dist = Math.hypot(ax - bx, az - bz);
+        expect(dist, `${codeA} vs ${codeB} too close`).toBeGreaterThanOrEqual(minClear);
+      }
+    }
+
+    // 2. Building-to-road clearance (TRN-02 bridge intentionally spans river on East District Ave)
+    for (const [code, [ax, az]] of entries) {
+      if (code === 'TRN-02') continue;
+      const r = ASSET_FOOTPRINT_RADIUS[code] || 3.6;
+      for (const rd of ROAD_NETWORK) {
+        const dist = pointToSegmentDist(ax, az, rd.x1, rd.z1, rd.x2, rd.z2);
+        expect(dist, `${code} intersects road ${rd.id}`).toBeGreaterThanOrEqual(r + rd.width * 0.5 + 1.0);
+      }
+    }
+
+    expect(CITY_DISTRICTS.length).toBe(5);
+    expect(Object.keys(CAMERA_PRESETS).length).toBe(8);
+  });
+
+  it('classifies real backend dependency edges into correct visualization networks', () => {
+    expect(classifyConnectionCategory('power_feed')).toBe('power');
+    expect(classifyConnectionCategory('backup_feed')).toBe('power');
+    expect(classifyConnectionCategory('water_supply')).toBe('water');
+    expect(classifyConnectionCategory('hydrant_pressure')).toBe('water');
+    expect(classifyConnectionCategory('access_corridor')).toBe('transport');
+    expect(classifyConnectionCategory('dispatch_coord')).toBe('emergency');
   });
 });

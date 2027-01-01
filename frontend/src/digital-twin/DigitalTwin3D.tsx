@@ -9,7 +9,23 @@ import { Topology2DFallback, WebGLErrorBoundary } from './WebGLErrorBoundary';
 import { useHoloTheme } from './holoMaterials';
 import { SectorBuilding } from './SectorBuildings';
 import { HoloCityEnvironment } from './HoloCityEnvironment';
+import { CityDistricts } from './CityDistricts';
+import { UndergroundLayer } from './UndergroundLayer';
 import { DataStreamArc } from './DataStreams';
+import {
+  ASSET_FOOTPRINT_RADIUS,
+  CAMERA_PRESETS,
+  CONNECTION_COLORS,
+  classifyConnectionCategory,
+  getLabelHeight,
+  getPlacedPos,
+  type CameraPresetKey,
+  type ConnectionLevel,
+  type TwinLayerMode,
+  type TwinOverlayMode,
+} from './metroLayout';
+
+export type { CameraPresetKey, ConnectionLevel, TwinLayerMode, TwinOverlayMode } from './metroLayout';
 
 interface DigitalTwin3DProps {
   nodes: InfraNode[];
@@ -18,64 +34,16 @@ interface DigitalTwin3DProps {
   onSelectNode: (id: number) => void;
   statusOverrides?: Record<string, NodeStatus> | null;
   healthOverrides?: Record<string, number> | null;
+  riskScores?: Record<string, number> | null;
+  spofCodes?: Set<string> | null;
+  overlayMode?: TwinOverlayMode;
+  layerMode?: TwinLayerMode;
+  connectionLevel?: ConnectionLevel;
+  cameraPreset?: CameraPresetKey | null;
+  cameraPresetToken?: number;
   compact?: boolean;
   reducedMotion?: boolean;
   showLabels?: boolean;
-}
-
-/**
- * Curated metropolitan layout spacing all 22 real infrastructure assets across districts
- * with wide architectural breathing room and zero overlaps.
- */
-const METRO_LAYOUT: Record<string, [number, number]> = {
-  // Northwest Power & Water Industrial Corridor
-  'PWR-01': [-17.5, -11.0],
-  'PWR-02': [-7.5, -7.5],
-  'PWR-03': [10.5, -12.5],
-  'PWR-04': [-16.5, 9.0],
-  'PWR-05': [7.5, 11.5],
-
-  // Riverfront Water Supply Belt
-  'WTR-01': [-20.0, 0.5],
-  'WTR-02': [-1.5, -15.0],
-  'WTR-03': [-5.2, 2.5],
-  'WTR-04': [16.5, -2.5],
-
-  // Civic Medical Quarter (tallest landmark hospitals)
-  'HLT-01': [1.8, -4.0],
-  'HLT-02': [-10.5, 11.5],
-  'HLT-03': [14.5, 5.5],
-  'HLT-04': [4.8, -11.5],
-
-  // Transportation Axis & River Crossing
-  'TRN-01': [-0.5, 4.5],
-  'TRN-02': [9.2, 1.5],
-  'TRN-03': [-12.0, -1.8],
-  'TRN-04': [-3.0, 14.5],
-  'TRN-05': [19.5, -10.5],
-
-  // Emergency Services Ring
-  'EMG-01': [6.8, -5.2],
-  'EMG-02': [-11.5, 16.2],
-  'EMG-03': [4.2, 8.2],
-  'EMG-04': [18.5, 11.5],
-};
-
-function getPlacedPos(node: InfraNode): { x: number; z: number } {
-  const mapped = METRO_LAYOUT[node.code];
-  if (mapped) return { x: mapped[0], z: mapped[1] };
-  return { x: node.x * 1.45, z: node.z * 1.45 };
-}
-
-function getLabelHeight(node: InfraNode): number {
-  if (node.code === 'HLT-01') return 8.3;
-  if (node.code === 'HLT-02') return 6.8;
-  if (node.code === 'EMG-01') return 6.7;
-  if (node.code === 'PWR-01') return 6.5;
-  if (node.code === 'WTR-02') return 6.3;
-  if (node.code === 'TRN-01') return 6.1;
-  if (node.code === 'TRN-02') return 5.8;
-  return 4.8;
 }
 
 function isWebGLAvailable(): boolean {
@@ -103,11 +71,22 @@ function holoColorsForStatus(status: NodeStatus, sectorHex: string): { fill: str
   }
 }
 
+function riskColorForScore(score: number): { fill: string; rim: string; badge: string } {
+  if (score >= 70) return { fill: '#7f1d1d', rim: '#fb7185', badge: '#fb7185' };
+  if (score >= 50) return { fill: '#78350f', rim: '#fb923c', badge: '#fb923c' };
+  if (score >= 30) return { fill: '#713f12', rim: '#facc15', badge: '#facc15' };
+  return { fill: '#064e3b', rim: '#34d399', badge: '#34d399' };
+}
+
 const HoloAssetNode: React.FC<{
   node: InfraNode;
   pos: { x: number; z: number };
   effectiveStatus: NodeStatus;
   effectiveHealth: number;
+  riskScore: number | null;
+  isSpof: boolean;
+  overlayMode: TwinOverlayMode;
+  surfaceOpacity: number;
   selected: boolean;
   dimmed: boolean;
   showLabels: boolean;
@@ -118,6 +97,10 @@ const HoloAssetNode: React.FC<{
   pos,
   effectiveStatus,
   effectiveHealth,
+  riskScore,
+  isSpof,
+  overlayMode,
+  surfaceOpacity,
   selected,
   dimmed,
   showLabels,
@@ -131,15 +114,21 @@ const HoloAssetNode: React.FC<{
 
   const sectorColor = SECTOR_META[node.sector].color;
   const statusHex = STATUS_COLORS[effectiveStatus]?.hex || '#10B981';
-  const isCritical = effectiveStatus === 'CRITICAL';
-  const isWarning = effectiveStatus === 'WARNING';
+  const isCritical = effectiveStatus === 'CRITICAL' || (overlayMode === 'risk' && (riskScore ?? 0) >= 70);
+  const isWarning = effectiveStatus === 'WARNING' || (overlayMode === 'risk' && (riskScore ?? 0) >= 50 && (riskScore ?? 0) < 70);
   const isRecovery = effectiveStatus === 'RECOVERY';
 
-  const { fill, rim } = holoColorsForStatus(effectiveStatus, sectorColor);
+  const colorPair =
+    overlayMode === 'risk' && riskScore !== null
+      ? riskColorForScore(riskScore)
+      : holoColorsForStatus(effectiveStatus, sectorColor);
+
+  const padHex = overlayMode === 'risk' && riskScore !== null ? colorPair.rim : statusHex;
+
   const theme = useHoloTheme(
-    fill,
-    hovered && !isCritical ? '#67e8f9' : rim,
-    0.64,
+    colorPair.fill,
+    hovered && !isCritical ? '#67e8f9' : colorPair.rim,
+    0.64 * Math.max(0.18, surfaceOpacity),
     node.id * 0.73,
     selected || hovered,
     dimmed,
@@ -158,43 +147,43 @@ const HoloAssetNode: React.FC<{
       const s = 1 + Math.sin(t * speed + node.id) * (isCritical ? 0.14 : 0.04);
       ringRef.current.scale.set(s, s, 1);
     }
-
-    if (shockRef.current && (isCritical || isRecovery)) {
+    if (shockRef.current && (isCritical || isRecovery || (overlayMode === 'risk' && isSpof))) {
       const cycle = (t * (isCritical ? 0.85 : 0.52) + node.id * 0.2) % 1;
       const scale = 1.0 + cycle * 2.2;
       shockRef.current.scale.set(scale, scale, 1);
       (shockRef.current.material as THREE.MeshBasicMaterial).opacity =
-        (1 - cycle) * (isCritical ? 0.72 : 0.45);
+        (1 - cycle) * (isCritical ? 0.72 : 0.45) * surfaceOpacity;
     }
-
     if (selRingRef.current && selected) {
       selRingRef.current.rotation.z = t * 0.85;
     }
   });
 
   const labelHeight = getLabelHeight(node);
+  const padR = (ASSET_FOOTPRINT_RADIUS[node.code] || 3.8) + 0.6;
+  const shouldShowLabel = (showLabels && !dimmed) || hovered || selected || isCritical;
 
   return (
     <group position={[pos.x, 0, pos.z]}>
-      {/* Glowing holographic perimeter pad ring */}
+      {/* Perimeter status compound pad ring */}
       <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}>
-        <ringGeometry args={[2.8, isCritical ? 3.22 : 2.98, 48]} />
+        <ringGeometry args={[padR, isCritical ? padR + 0.75 : padR + 0.35, 48]} />
         <meshBasicMaterial
-          color={statusHex}
+          color={padHex}
           transparent
-          opacity={dimmed ? 0.08 : isCritical ? 0.9 : isWarning ? 0.7 : 0.36}
+          opacity={(dimmed ? 0.06 : isCritical ? 0.9 : isWarning ? 0.68 : 0.34) * Math.max(0.25, surfaceOpacity)}
           side={THREE.DoubleSide}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Expanding shockwave ring on CRITICAL / RECOVERY */}
-      {(isCritical || isRecovery) && !dimmed && (
+      {/* Expanding alert / SPOF / recovery shockwave */}
+      {(isCritical || isRecovery || (overlayMode === 'risk' && isSpof)) && !dimmed && surfaceOpacity > 0.2 && (
         <mesh ref={shockRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
-          <ringGeometry args={[2.2, 2.55, 48]} />
+          <ringGeometry args={[padR * 0.85, padR * 1.02, 48]} />
           <meshBasicMaterial
-            color={statusHex}
+            color={padHex}
             transparent
             opacity={0.5}
             side={THREE.DoubleSide}
@@ -204,75 +193,51 @@ const HoloAssetNode: React.FC<{
         </mesh>
       )}
 
-      {/* Selection hex reticle + vertical beacon beam */}
+      {/* Selection hex reticle + beacon */}
       {selected && (
         <>
           <mesh ref={selRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]}>
-            <ringGeometry args={[3.4, 3.72, 6]} />
-            <meshBasicMaterial
-              color="#67e8f9"
-              transparent
-              opacity={0.95}
-              side={THREE.DoubleSide}
-              blending={THREE.AdditiveBlending}
-              depthWrite={false}
-            />
+            <ringGeometry args={[padR + 1.0, padR + 1.5, 6]} />
+            <meshBasicMaterial color="#67e8f9" transparent opacity={0.95} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} />
           </mesh>
-          <mesh position={[0, 5.2, 0]}>
-            <cylinderGeometry args={[0.06, 0.28, 10.4, 12, 1, true]} />
-            <meshBasicMaterial
-              color="#22d3ee"
-              transparent
-              opacity={0.18}
-              side={THREE.DoubleSide}
-              blending={THREE.AdditiveBlending}
-              depthWrite={false}
-            />
+          <mesh position={[0, 7.2, 0]}>
+            <cylinderGeometry args={[0.1, 0.42, 14.4, 12, 1, true]} />
+            <meshBasicMaterial color="#22d3ee" transparent opacity={0.18} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} />
           </mesh>
         </>
       )}
 
-      {/* Subtle base glow pool */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
-        <circleGeometry args={[3.15, 32]} />
-        <meshBasicMaterial
-          color={statusHex}
-          transparent
-          opacity={dimmed ? 0.02 : isCritical ? 0.22 : 0.09}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-        />
-      </mesh>
+      {/* Hero Architectural Hologram (larger compound scale on vast metro grid!) */}
+      {surfaceOpacity > 0.08 && (
+        <group
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect();
+          }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHovered(true);
+            document.body.style.cursor = 'pointer';
+          }}
+          onPointerOut={() => {
+            setHovered(false);
+            document.body.style.cursor = 'auto';
+          }}
+          scale={selected ? 1.4 : hovered ? 1.35 : 1.28}
+        >
+          <SectorBuilding
+            node={node}
+            theme={theme}
+            reducedMotion={reducedMotion}
+            isCritical={isCritical}
+            isWarning={isWarning}
+          />
+        </group>
+      )}
 
-      {/* Hero Architectural Hologram */}
-      <group
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect();
-        }}
-        onPointerOver={(e) => {
-          e.stopPropagation();
-          setHovered(true);
-          document.body.style.cursor = 'pointer';
-        }}
-        onPointerOut={() => {
-          setHovered(false);
-          document.body.style.cursor = 'auto';
-        }}
-        scale={selected ? 1.05 : hovered ? 1.03 : 1.0}
-      >
-        <SectorBuilding
-          node={node}
-          theme={theme}
-          reducedMotion={reducedMotion}
-          isCritical={isCritical}
-          isWarning={isWarning}
-        />
-      </group>
-
-      {/* Crisp Fixed-Scale Floating HUD Identifier */}
-      {(showLabels || hovered || selected || isCritical) && (
-        <Html position={[0, labelHeight, 0]} center zIndexRange={[1, 10]} style={{ pointerEvents: 'none' }}>
+      {/* Intelligent Anti-Clutter Floating Identifier */}
+      {shouldShowLabel && (
+        <Html position={[0, surfaceOpacity > 0.1 ? labelHeight * 1.18 : 1.4, 0]} center zIndexRange={[1, 10]} style={{ pointerEvents: 'none' }}>
           <div
             className={`whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[9.5px] leading-tight tracking-wider backdrop-blur-md transition ${
               selected || hovered
@@ -281,17 +246,22 @@ const HoloAssetNode: React.FC<{
                 ? 'border-rose-400/90 bg-rose-950/90 text-rose-100'
                 : isWarning
                 ? 'border-amber-400/80 bg-amber-950/85 text-amber-100'
-                : 'border-cyan-400/40 bg-[#020c1b]/80 text-cyan-100/90'
+                : 'border-cyan-400/35 bg-[#020c1b]/80 text-cyan-100/90'
             }`}
           >
-            <span style={{ color: statusHex }}>◆</span> {node.code}
-            {(hovered || selected || isCritical) && (
-              <span className="ml-1 opacity-85">{effectiveHealth.toFixed(0)}%</span>
+            <span style={{ color: padHex }}>◆</span> {node.code}
+            {overlayMode === 'risk' && riskScore !== null ? (
+              <span className="ml-1 opacity-90">R:{riskScore.toFixed(0)}{isSpof ? '!' : ''}</span>
+            ) : (
+              (hovered || selected || isCritical) && (
+                <span className="ml-1 opacity-85">{effectiveHealth.toFixed(0)}%</span>
+              )
             )}
           </div>
-          {hovered && (
+          {(hovered || selected) && (
             <div className="mt-1 whitespace-nowrap rounded border border-cyan-500/35 bg-[#020c1b]/95 px-2 py-0.5 text-center text-[10px] text-slate-200">
               {node.name} · <span style={{ color: sectorColor }}>{SECTOR_META[node.sector].short}</span>
+              {isSpof && <span className="ml-1 text-rose-300">· SPOF</span>}
             </div>
           )}
         </Html>
@@ -300,18 +270,20 @@ const HoloAssetNode: React.FC<{
   );
 };
 
-/** Smooth one-shot camera focus that yields immediately when the user interacts */
+/** Smooth camera controller handling both node focus & named city camera presets */
 const CameraRig: React.FC<{
   targetPos: THREE.Vector3 | null;
   goalCamPos: THREE.Vector3 | null;
   resetToken: number;
+  cameraPreset: CameraPresetKey | null;
+  cameraPresetToken: number;
   compact: boolean;
-}> = ({ targetPos, goalCamPos, resetToken, compact }) => {
+}> = ({ targetPos, goalCamPos, resetToken, cameraPreset, cameraPresetToken, compact }) => {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const animatingRef = useRef(false);
-  const desiredTarget = useRef(new THREE.Vector3(0, 1.0, 0.5));
-  const desiredCam = useRef(new THREE.Vector3(0, compact ? 22 : 20, compact ? 36 : 33));
+  const desiredTarget = useRef(new THREE.Vector3(0, 0, -2));
+  const desiredCam = useRef(new THREE.Vector3(0, compact ? 84 : 74, compact ? 122 : 108));
 
   useEffect(() => {
     if (targetPos && goalCamPos) {
@@ -322,22 +294,31 @@ const CameraRig: React.FC<{
   }, [targetPos, goalCamPos]);
 
   useEffect(() => {
+    if (cameraPreset && cameraPresetToken > 0) {
+      const p = CAMERA_PRESETS[cameraPreset];
+      desiredCam.current.set(p.pos[0], p.pos[1], p.pos[2]);
+      desiredTarget.current.set(p.target[0], p.target[1], p.target[2]);
+      animatingRef.current = true;
+    }
+  }, [cameraPreset, cameraPresetToken]);
+
+  useEffect(() => {
     if (resetToken > 0) {
-      desiredTarget.current.set(0, 1.0, 0.5);
-      desiredCam.current.set(0, compact ? 22 : 20, compact ? 36 : 33);
+      desiredTarget.current.set(0, 0, -2);
+      desiredCam.current.set(0, compact ? 84 : 74, compact ? 122 : 108);
       animatingRef.current = true;
     }
   }, [resetToken, compact]);
 
   useFrame((_state, delta) => {
     if (!animatingRef.current || !controlsRef.current) return;
-    const step = Math.min(1, delta * 3.6);
+    const step = Math.min(1, delta * 3.8);
     camera.position.lerp(desiredCam.current, step);
     controlsRef.current.target.lerp(desiredTarget.current, step);
     controlsRef.current.update();
     if (
-      camera.position.distanceTo(desiredCam.current) < 0.15 &&
-      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.15
+      camera.position.distanceTo(desiredCam.current) < 0.25 &&
+      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.25
     ) {
       animatingRef.current = false;
     }
@@ -349,9 +330,9 @@ const CameraRig: React.FC<{
       makeDefault
       enableDamping
       dampingFactor={0.065}
-      minDistance={9}
-      maxDistance={68}
-      maxPolarAngle={Math.PI / 2.08}
+      minDistance={12}
+      maxDistance={210}
+      maxPolarAngle={Math.PI / 1.92}
       onStart={() => {
         animatingRef.current = false;
       }}
@@ -366,6 +347,13 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
   onSelectNode,
   statusOverrides,
   healthOverrides,
+  riskScores,
+  spofCodes,
+  overlayMode = 'health',
+  layerMode = 'surface',
+  connectionLevel = 'standard',
+  cameraPreset = null,
+  cameraPresetToken = 0,
   compact = false,
   reducedMotion = false,
   showLabels = true,
@@ -379,110 +367,158 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  const connectedSet = useMemo(() => {
-    if (!selectedNodeId) return null;
-    const s = new Set<number>([selectedNodeId]);
-    edges.forEach((e) => {
-      if (e.source_id === selectedNodeId) s.add(e.target_id);
-      if (e.target_id === selectedNodeId) s.add(e.source_id);
-    });
-    return s;
-  }, [selectedNodeId, edges]);
-
-  const roads = useMemo(() => {
-    return edges
-      .map((e) => {
-        const from = placedMap.get(e.source_id);
-        const to = placedMap.get(e.target_id);
-        const src = nodeMap.get(e.source_id);
-        const tgt = nodeMap.get(e.target_id);
-        if (!from || !to || !src || !tgt) return null;
-        const critical =
-          (statusOverrides?.[src.code] || src.status) === 'CRITICAL' ||
-          (statusOverrides?.[tgt.code] || tgt.status) === 'CRITICAL';
-        return { from, to, critical };
-      })
-      .filter(Boolean) as { from: { x: number; z: number }; to: { x: number; z: number }; critical: boolean }[];
-  }, [edges, placedMap, nodeMap, statusOverrides]);
+  // Connected-node highlight set (selection OR focused network overlay mode)
+  const focusSet = useMemo(() => {
+    if (selectedNodeId) {
+      const s = new Set<number>([selectedNodeId]);
+      edges.forEach((e) => {
+        if (e.source_id === selectedNodeId) s.add(e.target_id);
+        if (e.target_id === selectedNodeId) s.add(e.source_id);
+      });
+      return s;
+    }
+    if (overlayMode === 'power' || overlayMode === 'water' || overlayMode === 'transport' || overlayMode === 'emergency') {
+      const s = new Set<number>();
+      nodes.forEach((n) => {
+        if (n.sector === overlayMode) s.add(n.id);
+      });
+      edges.forEach((e) => {
+        const cat = classifyConnectionCategory(e.relationship_type);
+        if (cat === overlayMode) {
+          s.add(e.source_id);
+          s.add(e.target_id);
+        }
+      });
+      return s;
+    }
+    return null;
+  }, [selectedNodeId, edges, nodes, overlayMode]);
 
   const { focusTarget, focusCam } = useMemo(() => {
     if (!selectedNodeId) return { focusTarget: null, focusCam: null };
     const pos = placedMap.get(selectedNodeId);
     const n = nodeMap.get(selectedNodeId);
     if (!pos || !n) return { focusTarget: null, focusCam: null };
-    const xOffset = compact ? 0 : 2.8;
+    const xOffset = compact ? 0 : 4.5;
     return {
-      focusTarget: new THREE.Vector3(pos.x + xOffset, 2.2, pos.z),
-      focusCam: new THREE.Vector3(pos.x + xOffset + 8.5, 11.2, pos.z + 15.0),
+      focusTarget: new THREE.Vector3(pos.x + xOffset, 2.4, pos.z),
+      focusCam: new THREE.Vector3(pos.x + xOffset + 14.0, 18.0, pos.z + 24.0),
     };
   }, [selectedNodeId, placedMap, nodeMap, compact]);
+
+  const surfaceOpacity = layerMode === 'underground' ? 0.14 : layerMode === 'combined' ? 0.72 : 1.0;
+  const groundOpacity = layerMode === 'underground' ? 0.12 : layerMode === 'combined' ? 0.4 : 0.92;
+  const showUnderground = layerMode === 'underground' || layerMode === 'combined';
 
   return (
     <>
       <color attach="background" args={['#020816']} />
-      <fogExp2 attach="fog" args={['#02091a', 0.0115]} />
+      <fogExp2 attach="fog" args={['#02091a', 0.0038]} />
 
-      <ambientLight intensity={0.48} color="#38bdf8" />
-      <directionalLight position={[18, 32, 20]} intensity={1.0} color="#bae6fd" />
-      <pointLight position={[0, 16, 0]} intensity={2.1} color="#06b6d4" distance={55} />
-      <pointLight position={[-20, 10, -14]} intensity={1.2} color="#0ea5e9" distance={42} />
-      <pointLight position={[20, 10, 14]} intensity={1.2} color="#3b82f6" distance={42} />
+      <ambientLight intensity={0.52} color="#38bdf8" />
+      <directionalLight position={[45, 78, 52]} intensity={1.08} color="#bae6fd" />
+      <pointLight position={[0, 38, 0]} intensity={2.2} color="#06b6d4" distance={150} />
+      <pointLight position={[-52, 24, -36]} intensity={1.3} color="#0ea5e9" distance={95} />
+      <pointLight position={[52, 24, 36]} intensity={1.3} color="#3b82f6" distance={95} />
 
-      <Stars radius={85} depth={36} count={800} factor={2.1} saturation={0.35} fade speed={reducedMotion ? 0 : 0.2} />
+      <Stars radius={190} depth={70} count={900} factor={2.6} saturation={0.35} fade speed={reducedMotion ? 0 : 0.14} />
 
       {/* Clean Blueprint Coordinate Grid */}
       <Grid
-        position={[0, 0, 0]}
-        args={[86, 86]}
-        cellSize={2.0}
-        cellThickness={0.42}
+        position={[0, -0.01, 0]}
+        args={[184, 152]}
+        cellSize={4.0}
+        cellThickness={0.36}
         cellColor="#0c4a6e"
-        sectionSize={8}
-        sectionThickness={1.05}
+        sectionSize={20}
+        sectionThickness={0.95}
         sectionColor="#0891b2"
-        fadeDistance={56}
-        fadeStrength={1.7}
+        fadeDistance={165}
+        fadeStrength={1.3}
       />
 
-      {/* Clutter-Free Holographic Road Network, River & Base Projection Table */}
-      <HoloCityEnvironment roads={roads} reducedMotion={reducedMotion} />
+      {/* Base Terrain & Central River */}
+      <HoloCityEnvironment reducedMotion={reducedMotion} groundOpacity={groundOpacity} />
 
-      {/* Elevated Infrastructure Data Streams */}
-      {edges.map((e) => {
-        const src = nodeMap.get(e.source_id);
-        const tgt = nodeMap.get(e.target_id);
-        const srcPos = placedMap.get(e.source_id);
-        const tgtPos = placedMap.get(e.target_id);
-        if (!src || !tgt || !srcPos || !tgtPos) return null;
-        const srcStatus = statusOverrides?.[src.code] || src.status;
-        const tgtStatus = statusOverrides?.[tgt.code] || tgt.status;
-        const critical = srcStatus === 'CRITICAL' || tgtStatus === 'CRITICAL';
-        const warning = !critical && (srcStatus === 'WARNING' || tgtStatus === 'WARNING');
-        const highlighted = selectedNodeId === src.id || selectedNodeId === tgt.id;
-        const dimmed = selectedNodeId !== null && !highlighted;
-        return (
-          <DataStreamArc
-            key={e.id}
-            start={new THREE.Vector3(srcPos.x, 2.35, srcPos.z)}
-            end={new THREE.Vector3(tgtPos.x, 2.35, tgtPos.z)}
-            color={SECTOR_META[src.sector].color}
-            highlighted={highlighted}
-            dimmed={dimmed}
-            critical={critical}
-            warning={warning}
-            speed={critical ? 0.52 : warning ? 0.34 : 0.18 + (e.id % 5) * 0.03}
-            reducedMotion={reducedMotion}
-          />
-        );
-      })}
+      {/* Planned Metropolitan Districts, Orthogonal Highways, Bridges, Skyline & Utility Towers */}
+      {!compact && (
+        <CityDistricts
+          nodes={nodes}
+          edges={edges}
+          surfaceOpacity={surfaceOpacity}
+          overlayMode={overlayMode}
+          showDistrictLabels={showLabels && layerMode !== 'underground'}
+          reducedMotion={reducedMotion}
+        />
+      )}
+
+      {/* Aligned Subterranean Water Mains, HV Cable Ducts, Comms Fiber & Metro Subway Tunnel */}
+      <UndergroundLayer
+        nodes={nodes}
+        edges={edges}
+        visible={showUnderground}
+        overlayMode={overlayMode}
+        reducedMotion={reducedMotion}
+      />
+
+      {/* Clean, Filtered Infrastructure Dependency Arcs (Zero Clutter Default!) */}
+      {layerMode !== 'underground' &&
+        edges.map((e) => {
+          const src = nodeMap.get(e.source_id);
+          const tgt = nodeMap.get(e.target_id);
+          const srcPos = placedMap.get(e.source_id);
+          const tgtPos = placedMap.get(e.target_id);
+          if (!src || !tgt || !srcPos || !tgtPos) return null;
+          const srcStatus = statusOverrides?.[src.code] || src.status;
+          const tgtStatus = statusOverrides?.[tgt.code] || tgt.status;
+          const critical = srcStatus === 'CRITICAL' || tgtStatus === 'CRITICAL';
+          const warning = !critical && (srcStatus === 'WARNING' || tgtStatus === 'WARNING');
+          const cat = classifyConnectionCategory(e.relationship_type);
+          const connectedToSelected = selectedNodeId === src.id || selectedNodeId === tgt.id;
+
+          // Respect Connection Visibility Level (`minimal` / `standard` / `detailed`)
+          const forceShowAll = overlayMode === 'dependency' || connectionLevel === 'detailed';
+          const matchesOverlaySector =
+            overlayMode === 'power' || overlayMode === 'water' || overlayMode === 'transport' || overlayMode === 'emergency'
+              ? cat === overlayMode
+              : true;
+
+          if (!forceShowAll && !connectedToSelected && !critical) {
+            if (connectionLevel === 'minimal') return null;
+            if (connectionLevel === 'standard' && overlayMode !== 'simulation' && !matchesOverlaySector) return null;
+            if (connectionLevel === 'standard' && e.criticality !== 'CRITICAL' && !warning) return null;
+          }
+
+          if (selectedNodeId !== null && !connectedToSelected) return null;
+          if (!matchesOverlaySector && !connectedToSelected && !critical) return null;
+
+          const highlighted =
+            connectedToSelected || (overlayMode === 'dependency' && e.criticality === 'CRITICAL');
+          return (
+            <DataStreamArc
+              key={e.id}
+              start={new THREE.Vector3(srcPos.x, 3.6, srcPos.z)}
+              end={new THREE.Vector3(tgtPos.x, 3.6, tgtPos.z)}
+              color={overlayMode === 'dependency' || overlayMode === cat ? CONNECTION_COLORS[cat] : SECTOR_META[src.sector].color}
+              highlighted={highlighted}
+              dimmed={false}
+              critical={critical}
+              warning={warning}
+              speed={critical ? 0.45 : warning ? 0.28 : 0.16 + (e.id % 5) * 0.025}
+              reducedMotion={reducedMotion}
+            />
+          );
+        })}
 
       {/* 22 Towering Architectural Hologram Complexes */}
       {nodes.map((node) => {
         const pos = placedMap.get(node.id) || { x: node.x, z: node.z };
         const effectiveStatus = statusOverrides?.[node.code] || node.status;
         const effectiveHealth = healthOverrides?.[node.code] ?? node.health_score;
+        const riskVal = riskScores?.[node.code] ?? null;
+        const isSpof = spofCodes?.has(node.code) ?? false;
         const selected = selectedNodeId === node.id;
-        const dimmed = connectedSet !== null && !connectedSet.has(node.id);
+        const dimmed = focusSet !== null && !focusSet.has(node.id);
         return (
           <HoloAssetNode
             key={node.id}
@@ -490,6 +526,10 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
             pos={pos}
             effectiveStatus={effectiveStatus}
             effectiveHealth={effectiveHealth}
+            riskScore={riskVal}
+            isSpof={isSpof}
+            overlayMode={overlayMode}
+            surfaceOpacity={surfaceOpacity}
             selected={selected}
             dimmed={dimmed}
             showLabels={showLabels}
@@ -503,6 +543,8 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
         targetPos={focusTarget}
         goalCamPos={focusCam}
         resetToken={resetToken}
+        cameraPreset={cameraPreset}
+        cameraPresetToken={cameraPresetToken}
         compact={compact}
       />
     </>
@@ -555,7 +597,7 @@ export const DigitalTwin3D: React.FC<DigitalTwin3DProps> = (props) => {
     >
       <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#020816]">
         <Canvas
-          camera={{ position: props.compact ? [0, 22, 36] : [0, 20, 33], fov: 44 }}
+          camera={{ position: props.compact ? [0, 84, 122] : [0, 74, 108], fov: 44, far: 480 }}
           dpr={[1, 1.75]}
           gl={{ antialias: true, powerPreference: 'high-performance' }}
           onPointerMissed={() => props.onSelectNode(0)}
@@ -566,20 +608,47 @@ export const DigitalTwin3D: React.FC<DigitalTwin3DProps> = (props) => {
         {/* Holographic HUD corner readout */}
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-cyan-400/30 bg-[#020c1e]/85 px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-cyan-300 backdrop-blur">
           <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-glow" />
-          Metro Hologram · {props.nodes.length} Architectural Complexes
+          City Digital Twin · {props.nodes.length} Assets · {props.edges.length} Links · {(props.layerMode || 'surface').toUpperCase()}
         </div>
 
-        {/* Status Legend */}
+        {/* Dynamic Legend */}
         <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5">
-          {(['NORMAL', 'WARNING', 'CRITICAL', 'RECOVERY'] as NodeStatus[]).map((st) => (
-            <span
-              key={st}
-              className="flex items-center gap-1 rounded-full border border-cyan-400/15 bg-[#020c1e]/85 px-2 py-0.5 font-mono text-[9.5px] text-slate-300 backdrop-blur"
-            >
-              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: STATUS_COLORS[st].hex }} />
-              {st}
-            </span>
-          ))}
+          {props.overlayMode === 'dependency' || props.layerMode === 'underground' ? (
+            (['power', 'water', 'transport', 'emergency'] as const).map((cat) => (
+              <span
+                key={cat}
+                className="flex items-center gap-1 rounded-full border border-cyan-400/15 bg-[#020c1e]/85 px-2 py-0.5 font-mono text-[9.5px] uppercase text-slate-300 backdrop-blur"
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: CONNECTION_COLORS[cat] }} />
+                {cat}
+              </span>
+            ))
+          ) : props.overlayMode === 'risk' ? (
+            [
+              { label: 'CRITICAL 70+', col: '#fb7185' },
+              { label: 'HIGH 50-69', col: '#fb923c' },
+              { label: 'MOD 30-49', col: '#facc15' },
+              { label: 'LOW <30', col: '#34d399' },
+            ].map((item) => (
+              <span
+                key={item.label}
+                className="flex items-center gap-1 rounded-full border border-cyan-400/15 bg-[#020c1e]/85 px-2 py-0.5 font-mono text-[9.5px] text-slate-300 backdrop-blur"
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: item.col }} />
+                {item.label}
+              </span>
+            ))
+          ) : (
+            (['NORMAL', 'WARNING', 'CRITICAL', 'RECOVERY'] as NodeStatus[]).map((st) => (
+              <span
+                key={st}
+                className="flex items-center gap-1 rounded-full border border-cyan-400/15 bg-[#020c1e]/85 px-2 py-0.5 font-mono text-[9.5px] text-slate-300 backdrop-blur"
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: STATUS_COLORS[st].hex }} />
+                {st}
+              </span>
+            ))
+          )}
         </div>
 
         {/* Camera & mode controls */}

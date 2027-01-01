@@ -20,9 +20,9 @@ export const DataStreamArc: React.FC<{
   const { curve, points } = useMemo(() => {
     const mid = start.clone().lerp(end, 0.5);
     const dist = start.distanceTo(end);
-    mid.y = Math.max(start.y, end.y) + Math.min(3.8, dist * 0.24 + 0.9);
+    mid.y = Math.max(start.y, end.y) + Math.min(8.5, dist * 0.14 + 2.2);
     const c = new THREE.QuadraticBezierCurve3(start, mid, end);
-    return { curve: c, points: c.getPoints(28) };
+    return { curve: c, points: c.getPoints(32) };
   }, [start, end]);
 
   const effectiveColor = critical ? '#FB7185' : warning ? '#FBBF24' : color;

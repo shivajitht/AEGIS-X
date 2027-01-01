@@ -166,7 +166,7 @@ export const CompanionStage: React.FC = () => {
     stopListening,
     stopSpeaking,
   } = useAI();
-  const { particleQuality, reducedMotion } = useSystem();
+  const { particleQuality, reducedMotion, selectedNodeId } = useSystem();
 
   const [input, setInput] = useState('');
   const [actionOverride, setActionOverride] = useState<RobotAction | null>(null);
@@ -260,6 +260,7 @@ export const CompanionStage: React.FC = () => {
     actionOverride || (mood === 'ALERT' ? 'alert' : mood === 'THINKING' ? 'analyze' : mood === 'SPEAKING' ? 'present' : 'idle');
 
   if (companionPhase === 'HIDDEN') {
+    if (selectedNodeId) return null;
     return (
       <button
         onClick={() => summonCompanion(true)}

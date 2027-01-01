@@ -52,6 +52,8 @@ secrets.*
 
 # IDE / OS
 .vscode/
+.vscode-test/
+*.vsix
 .idea/
 *.swp
 *.swo
@@ -61,6 +63,17 @@ secrets.*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Temporary files & local caches
+*.tmp
+*.temp
+.cache/
+.eslintcache
+.parcel-cache/
+.turbo/
+.vercel/
+.mypy_cache/
+.ruff_cache/
 
 # Logs
 *.log

@@ -25,6 +25,8 @@ export const NodeDetailDrawer: React.FC = () => {
     selectedNodeId,
     setSelectedNodeId,
     setActivePage,
+    setActiveSimulation,
+    setSimStepIndex,
     refreshGraph,
     pushToast,
   } = useSystem();
@@ -53,6 +55,25 @@ export const NodeDetailDrawer: React.FC = () => {
       const updated = await api.getNodeDetail(selectedNodeId);
       setData(updated);
       pushToast('warning', `Injected synthetic anomaly spike at ${updated.node.code}.`);
+    } catch (err: any) {
+      pushToast('error', err.message);
+    }
+  };
+
+  const handleRunCascadeHere = async () => {
+    if (!data?.node) return;
+    try {
+      const sim = await api.runSimulation({
+        name: `Inspector Cascade: ${data.node.code}`,
+        initial_node_id: data.node.id,
+        severity: 0.85,
+        recovery_enabled: true,
+        max_steps: 8,
+      });
+      setActiveSimulation(sim);
+      setSimStepIndex(0);
+      setActivePage('twin');
+      pushToast('warning', `Cascade simulated from ${data.node.code}: ${sim.total_affected} nodes impacted.`);
     } catch (err: any) {
       pushToast('error', err.message);
     }
@@ -101,9 +122,17 @@ export const NodeDetailDrawer: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <SectorBadge sector={data.node.sector} />
               <StatusBadge status={data.node.status} />
+              <span className="rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 text-[10.5px] text-cyan-200">
+                {data.node.subtype}
+              </span>
               <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300">
                 {data.node.district}
               </span>
+            </div>
+
+            <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 font-mono text-[10.5px] text-slate-300">
+              <span>ID: <strong className="text-cyan-300">{data.node.code}</strong> (#{data.node.id})</span>
+              <span>Cap: <strong className="text-white">{data.node.capacity} {data.node.unit}</strong></span>
             </div>
 
             <p className="text-xs leading-relaxed text-slate-300">{data.node.description}</p>
@@ -140,7 +169,7 @@ export const NodeDetailDrawer: React.FC = () => {
                 Spike
               </button>
               <button
-                onClick={() => setActivePage('simulation')}
+                onClick={handleRunCascadeHere}
                 className="flex items-center justify-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2 py-2 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-500/25"
               >
                 <AlertOctagon className="h-3.5 w-3.5" />
