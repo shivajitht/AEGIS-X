@@ -1,6 +1,6 @@
 # AEGIS-X — Development Progress
 
-**Last Updated:** 2026-12-31
+**Last Updated:** 2027-01-01
 **Target Deadline:** 2027-01-04
 **Project Root:** `./` (AEGIS-X repository root)
 
@@ -14,6 +14,17 @@
 ## Completed Modules
 - [x] **Core Backend & Security** — FastAPI, SQLAlchemy ORM (11 tables, SQLite local / PostgreSQL-ready), `PBKDF2-HMAC-SHA256` hashing, `HS256` JWT (strict `AEGIS_SECRET_KEY` env var), RBAC (`admin`, `analyst`, `operator`), sliding-window rate limiting (`180 req/60s/IP`)
 - [x] **8+ Intelligence Modules** — Digital Twin, Anomaly Detection (`IsolationForest` + Z-Score), Predictive Intel (6h/24h/48h/72h), Cascading Failure Simulation, Vulnerability Analysis (Brandes centrality + SPOF), Resource Optimization (`SciPy HiGHS` linear program), Incident Management CRUD + notes, ReportLab PDF Reports
+- [x] **AEGIS-X 4.0 Cinematic PBR + Holographic Digital Twin (`pbrTextures.ts`, `holoMaterials.tsx`, `CityDistricts.tsx`, `HoloCityEnvironment.tsx`, `UndergroundLayer.tsx`, `DigitalTwin3D.tsx`, `DigitalTwinPage.tsx`)**:
+  - **Procedural Offscreen PBR Textures (`pbrTextures.ts`):** Zero-download, zero-paid-asset canvas texture suite (`glassFacadeColor`, nighttime lit `glassFacadeEmissive` amber+cyan office windows, `industrialSteel`, `concrete`, `asphalt`, animated `waterRipple`, clean GPU `.dispose()`).
+  - **Dual-Layer Architectural + Holographic Materials (`holoMaterials.tsx`):** Upgraded `useHoloTheme` & `HoloPart` to combine solid shadow-casting `MeshStandardMaterial` PBR mass (`metalness: 0.62`, `roughness: 0.34`, status-tinted base color) with a subtle outer Fresnel/scanline `ShaderMaterial` and toned-down blueprint edges (`0.46` unselected, `0.92` selected, `0.95` critical). Removed dead `HOLO_VERTEX` draft string.
+  - **Metropolitan Surface Realism (`CityDistricts.tsx`, `HoloCityEnvironment.tsx`):** Upgraded ~180 contextual skyline blocks to reflective curtain-wall glass with lit nighttime windows + stepped industrial-steel rooftop penthouses (`crownRef`); textured asphalt roads with raised concrete sidewalks and intersection streetlight poles + warm `#fef08a` luminaire heads; 2-tier riverfront trees (`trunkRef` + canopy); concrete city ground slab; reflective animated river water (`metalness: 0.86`, `roughness: 0.14`, scrolling `offset.x`). Removed unused `roadColor` local variable.
+  - **Deep Underground Infrastructure (`UndergroundLayer.tsx`):** Ribbed steel/concrete subway bore, **3 glowing underground station platforms** beneath `TRN-01`, `HLT-01`, and `EMG-02/03`, sleek box trains, metallic/emissive utility conduits, and flanged maintenance junction collars.
+  - **GPU HDRI, Shadows & Tone Mapping (`DigitalTwin3D.tsx`):** Added Drei `<Environment resolution={256} frames={1}>` with procedural `<Lightformer>` panels (cool overhead sky, cyan rim ring, warm amber city fill), `hemisphereLight`, `2048×2048` shadow-casting `directionalLight`, warm fill light, `shadows`, and `THREE.ACESFilmicToneMapping` (`toneMappingExposure: 1.15`).
+  - **Final Four UI Corrections (`CityDistricts.tsx`, `DigitalTwin3D.tsx`, `DigitalTwinPage.tsx`, `NodeDetailDrawer.tsx`, `UI.tsx`, `App.tsx`):**
+    - Replaced overlapping 3D `<Html>` district banners with a crisp, color-coded bottom-right **5-district legend strip** (`NW · Power`, `NE · Water`, `Central · Civic`, `SW · Health`, `SE · Transit`) matching the bottom-left status legend, with matching bottom-right NDC label exclusion.
+    - Docked `NodeDetailDrawer` (`max-w-[360px] 2xl:max-w-[400px]`) via responsive `lg:pr-[348px] 2xl:pr-[388px]` padding on `DigitalTwinPage` (`drawerDocked` prop) so ALL right-side controls (`Reset View`, `2D View`, overlay pills, layer toggles, `VIEWS`, `ASSETS` including `WTR-01..04`) stay 100% accessible while inspecting any asset, centered cleanly in the resized canvas.
+    - Repositioned `ToastHost` to top-center (`top-[4.5rem]`, shifting cleanly to `top-[7.75rem]` when the `CRITICAL ALERT` banner is visible) and restored `pr-[180px]` clearance on the simulation playback bar so neither toast nor `ACTIVATE AEGIS-X` overlaps `CRIT / WARN / REC`.
+    - Improved `scrollStrip` to snap cleanly to the start/end with `pr-3` inner padding so `Underground Infrastructure` is 100% visible and unclipped at `1280×726`.
 - [x] **City-Scale 3D Critical Infrastructure Digital Twin (`metroLayout.ts`, `CityDistricts.tsx`, `UndergroundLayer.tsx`, `DigitalTwin3D.tsx`, `DigitalTwinPage.tsx`, `NodeDetailDrawer.tsx`)**:
   - **Unified Metropolitan Coordinate Registry (`metroLayout.ts`):** Single source of truth for all 22 real backend assets, 9 district boundary zones, 6 camera presets, river curve, and dependency edge classifications (`power`, `water`, `transport`, `emergency`).
   - **Instanced City Ecosystem (`CityDistricts.tsx`):** ~145 contextual residential/commercial skyline blocks (1 `InstancedMesh` draw call), 75 riverbank park trees (1 `InstancedMesh`), outer multi-lane highway ring with 32 animated traffic vehicles (1 `InstancedMesh`), 6 high-voltage lattice transmission towers with sagging catenary cables along real `power_feed` edges, and 4 rotating communication relay towers.
@@ -36,10 +47,15 @@
 - [x] **7-Phase Cinematic Startup Sequence (`frontend/src/components/StartupSequence.tsx`)** — Once-per-session intro with Skip button, audio unlock, hologram materialization, diagnostics bar, AI spoken welcome, and Replay Intro button in Settings
 - [x] **Public Free-Tier Hosting Prep** — `backend/Dockerfile`, `render.yaml`, `frontend/public/_redirects`, `docs/DEPLOYMENT.md` *(configuration ready; not yet deployed to external cloud accounts)*
 
-## Test & Verification Summary (2027-01-01 — Spatial Redesign)
-- **Frontend Production Build (`tsc -b && vite build`):** **PASSED** (`0` errors, `9.23s`, `1,820.43 kB` main JS)
-- **Spatial Collision & Unit Tests (`vitest run`):** **7/7 PASSED** (`2.67s`) — validated ALL `22 × 22` building-to-building clearances (`>= r_i + r_j + 8.0`), ALL `21 × 13` building-to-road clearances (`TRN-02` bridge spans river cleanly), 5 districts, 8 camera presets, and edge classifications.
-- **Live Browser Visual QA (`http://127.0.0.1:5173/`):** **PASSED** (`0` console errors, `0` WebGL errors, `0` failed network requests `50/50`) — verified 5 separated districts, orthogonal road grid & bridges, moving traffic, `Minimal`/`Standard`/`Detailed` link visibility, all 8 camera presets including `Underground` auto-cutaway, `PWR-02` isolated inspection (`ACTIVATE AEGIS-X` hidden during drawer), and live cascade timeline (`CRIT: 1 · WARN: 6 · REC: 0` readable).
+## Test & Verification Summary (2027-01-01 — AEGIS-X 4.0 Final UI Corrections)
+- **Backend Tests (`pytest -v`):** **6/6 PASSED** (`5.50s`) — verified secret enforcement, health/auth, graph, monitoring/anomalies, predictions/cascade/vulnerability/optimization, incidents & PDF generation.
+- **Frontend Production Build (`tsc -b && vite build`):** **PASSED** (`0` errors, `8.87s`, `1,892.06 kB` main JS)
+- **Spatial Collision & Unit Tests (`vitest run`):** **7/7 PASSED** (`2.71s`) — validated ALL `22 × 22` building-to-building clearances (`>= r_i + r_j + 8.0`), ALL `21 × 13` building-to-road clearances (`TRN-02` bridge spans river cleanly), 5 districts, 8 camera presets, and edge classifications.
+- **Live Browser Visual QA (`http://127.0.0.1:5173/` at `1280×726` & `1920×1080`):** **4/4 PASSED** (`0` console errors, `0` WebGL/shader errors, `0` failed network requests `0/47`):
+  1. All 5 district legend pills crisp & clear of status legend (`129px` gap at `1280×726`, `769px` gap at `1920×1080`) and all 22 floating asset labels.
+  2. Inspector Drawer docks cleanly beside resized canvas & controls at both resolutions (`WTR-01` directly clickable without closing drawer; `TRN-02`/`WTR-01` centered).
+  3. Simulation toast clears both TopBar and `CRITICAL ALERT` banner (`top-[7.75rem]`); `CRIT / WARN / REC` clears `ACTIVATE AEGIS-X`.
+  4. `Underground Infrastructure` scrolls 100% into view unclipped at `1280×726`.
 - **Live Local Servers:** Backend `http://127.0.0.1:8000/api/health` → **HTTP 200** | Frontend `http://127.0.0.1:5173/` → **HTTP 200**
 
 ## Honest Remaining Notes

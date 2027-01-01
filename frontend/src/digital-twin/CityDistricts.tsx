@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html, Line } from '@react-three/drei';
+import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import type { DepEdge, InfraNode } from '../types';
+import type { CityPBRTextures } from './pbrTextures';
 import {
   ASSET_FOOTPRINT_RADIUS,
   CITY_DISTRICTS,
@@ -27,15 +28,31 @@ import {
 export const CityDistricts: React.FC<{
   nodes: InfraNode[];
   edges: DepEdge[];
+  pbr: CityPBRTextures;
   surfaceOpacity: number;
   overlayMode: string;
   showDistrictLabels?: boolean;
+  drawerOpen?: boolean;
   reducedMotion: boolean;
-}> = ({ nodes, edges, surfaceOpacity, overlayMode, showDistrictLabels = true, reducedMotion }) => {
+}> = ({
+  nodes,
+  edges,
+  pbr,
+  surfaceOpacity,
+  overlayMode,
+  showDistrictLabels: _showDistrictLabels = true,
+  drawerOpen: _drawerOpen = false,
+  reducedMotion,
+}) => {
+  void _showDistrictLabels;
+  void _drawerOpen;
   const bldgRef = useRef<THREE.InstancedMesh>(null);
+  const crownRef = useRef<THREE.InstancedMesh>(null);
   const treeRef = useRef<THREE.InstancedMesh>(null);
+  const trunkRef = useRef<THREE.InstancedMesh>(null);
   const carRef = useRef<THREE.InstancedMesh>(null);
   const poleRef = useRef<THREE.InstancedMesh>(null);
+  const lampRef = useRef<THREE.InstancedMesh>(null);
   const relayRefs = useRef<(THREE.Mesh | null)[]>([]);
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -137,15 +154,36 @@ export const CityDistricts: React.FC<{
       });
       bldgRef.current.instanceMatrix.needsUpdate = true;
     }
+    if (crownRef.current) {
+      // Rooftop mechanical penthouses & stepped crowns for architectural silhouette detail
+      cityBlocks.forEach((b, i) => {
+        dummy.position.set(b.x, b.h + 0.24, b.z);
+        dummy.scale.set(b.w * 0.56, 0.48, b.d * 0.56);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        crownRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      crownRef.current.instanceMatrix.needsUpdate = true;
+    }
     if (treeRef.current) {
       trees.forEach((tr, i) => {
-        dummy.position.set(tr.x, tr.s * 1.15, tr.z);
+        dummy.position.set(tr.x, tr.s * 1.65, tr.z);
         dummy.scale.set(tr.s, tr.s * 1.5, tr.s);
         dummy.rotation.set(0, i * 0.8, 0);
         dummy.updateMatrix();
         treeRef.current!.setMatrixAt(i, dummy.matrix);
       });
       treeRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (trunkRef.current) {
+      trees.forEach((tr, i) => {
+        dummy.position.set(tr.x, tr.s * 0.55, tr.z);
+        dummy.scale.set(tr.s * 0.22, tr.s * 1.1, tr.s * 0.22);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        trunkRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      trunkRef.current.instanceMatrix.needsUpdate = true;
     }
     if (poleRef.current) {
       let idx = 0;
@@ -157,6 +195,17 @@ export const CityDistricts: React.FC<{
         poleRef.current!.setMatrixAt(idx++, dummy.matrix);
       });
       poleRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (lampRef.current) {
+      let idx = 0;
+      intersections.forEach(([ix, iz]) => {
+        dummy.position.set(ix + 2.4, 2.9, iz + 2.4);
+        dummy.scale.set(0.32, 0.18, 0.32);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        lampRef.current!.setMatrixAt(idx++, dummy.matrix);
+      });
+      lampRef.current.instanceMatrix.needsUpdate = true;
     }
   }, [cityBlocks, trees, intersections]);
 
@@ -271,20 +320,6 @@ export const CityDistricts: React.FC<{
             transparent
             opacity={0.28 * surfaceOpacity}
           />
-          {showDistrictLabels && surfaceOpacity > 0.5 && (
-            <Html position={[0, 0.5, d.d / 2 - 2.6]} center zIndexRange={[0, 2]} style={{ pointerEvents: 'none' }}>
-              <div
-                className="whitespace-nowrap rounded border px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] backdrop-blur-sm"
-                style={{
-                  color: d.color,
-                  borderColor: `${d.color}45`,
-                  backgroundColor: 'rgba(2, 10, 26, 0.65)',
-                }}
-              >
-                {d.name}
-              </div>
-            </Html>
-          )}
         </group>
       ))}
 
@@ -297,15 +332,48 @@ export const CityDistricts: React.FC<{
         const mz = (rd.z1 + rd.z2) / 2;
         const ang = -Math.atan2(dz, dx);
         const y = rd.kind === 'bridge' ? 0.52 : 0.06;
-        const roadColor = focusTransport ? '#6d28d9' : rd.kind === 'beltway' ? '#0f172a' : '#0b192c';
         const lineColor = focusTransport ? '#c4b5fd' : rd.kind === 'beltway' ? '#38bdf8' : '#0284c7';
         return (
           <group key={rd.id} position={[mx, y, mz]} rotation={[0, ang, 0]}>
-            {/* Asphalt roadbed */}
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            {/* Textured Asphalt Roadbed */}
+            <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
               <planeGeometry args={[len, rd.width]} />
-              <meshBasicMaterial color={roadColor} transparent opacity={0.85 * surfaceOpacity} />
+              <meshStandardMaterial
+                map={pbr.asphalt}
+                color={focusTransport ? '#7c3aed' : '#475569'}
+                roughness={0.86}
+                metalness={0.12}
+                transparent
+                opacity={0.96 * surfaceOpacity}
+              />
             </mesh>
+            {/* Raised Concrete Sidewalks */}
+            {rd.kind !== 'bridge' && (
+              <>
+                <mesh position={[0, 0.04, rd.width / 2 + 0.36]} receiveShadow>
+                  <boxGeometry args={[len, 0.08, 0.65]} />
+                  <meshStandardMaterial
+                    map={pbr.concrete}
+                    color="#64748b"
+                    roughness={0.82}
+                    metalness={0.15}
+                    transparent
+                    opacity={0.9 * surfaceOpacity}
+                  />
+                </mesh>
+                <mesh position={[0, 0.04, -(rd.width / 2 + 0.36)]} receiveShadow>
+                  <boxGeometry args={[len, 0.08, 0.65]} />
+                  <meshStandardMaterial
+                    map={pbr.concrete}
+                    color="#64748b"
+                    roughness={0.82}
+                    metalness={0.15}
+                    transparent
+                    opacity={0.9 * surfaceOpacity}
+                  />
+                </mesh>
+              </>
+            )}
             {/* Glowing lane curbs */}
             <Line
               points={[[-len / 2, 0.02, rd.width / 2], [len / 2, 0.02, rd.width / 2]]}
@@ -349,41 +417,64 @@ export const CityDistricts: React.FC<{
         );
       })}
 
-      {/* Intersection Streetlight / Signal Poles */}
-      <instancedMesh ref={poleRef} args={[undefined, undefined, intersections.length]}>
+      {/* Intersection Streetlight Poles & Warm Luminaire Heads */}
+      <instancedMesh ref={poleRef} args={[undefined, undefined, intersections.length]} castShadow>
         <boxGeometry args={[1, 1, 1]} />
-        <meshBasicMaterial color="#38bdf8" transparent opacity={0.62 * surfaceOpacity} />
+        <meshStandardMaterial color="#64748b" metalness={0.82} roughness={0.3} transparent opacity={0.9 * surfaceOpacity} />
+      </instancedMesh>
+      <instancedMesh ref={lampRef} args={[undefined, undefined, intersections.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshBasicMaterial color="#fef08a" transparent opacity={0.92 * surfaceOpacity} />
       </instancedMesh>
 
       {/* Instanced Animated Highway Vehicles */}
       <instancedMesh ref={carRef} args={[undefined, undefined, vehicleRoutes.length]}>
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial
-          color={focusTransport ? '#f3e8ff' : '#67e8f9'}
+          color={focusTransport ? '#f3e8ff' : '#bae6fd'}
           transparent
-          opacity={(focusTransport ? 0.95 : 0.78) * surfaceOpacity}
+          opacity={(focusTransport ? 0.96 : 0.85) * surfaceOpacity}
           blending={THREE.AdditiveBlending}
         />
       </instancedMesh>
 
-      {/* Instanced Contextual Commercial / Residential Skyline */}
-      <instancedMesh ref={bldgRef} args={[undefined, undefined, cityBlocks.length]}>
+      {/* Instanced Nighttime Curtain-Wall Glass City Skyline (Lit Windows + HDRI Reflections!) */}
+      <instancedMesh ref={bldgRef} args={[undefined, undefined, cityBlocks.length]} castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
-          color="#0a2038"
-          emissive="#082f49"
-          emissiveIntensity={0.36}
+          map={pbr.glassFacadeColor}
+          emissiveMap={pbr.glassFacadeEmissive}
+          emissive="#ffffff"
+          emissiveIntensity={0.88}
+          color="#94a3b8"
           transparent
-          opacity={0.48 * surfaceOpacity}
-          roughness={0.38}
-          metalness={0.62}
+          opacity={0.92 * surfaceOpacity}
+          roughness={0.28}
+          metalness={0.72}
         />
       </instancedMesh>
 
-      {/* Riverbank & Park Green Spaces */}
-      <instancedMesh ref={treeRef} args={[undefined, undefined, trees.length]}>
-        <coneGeometry args={[1, 2.2, 6]} />
-        <meshBasicMaterial color="#10b981" transparent opacity={0.28 * surfaceOpacity} depthWrite={false} />
+      {/* Stepped Rooftop Mechanical Penthouses & Crowns */}
+      <instancedMesh ref={crownRef} args={[undefined, undefined, cityBlocks.length]} castShadow>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial
+          map={pbr.industrialSteel}
+          color="#334155"
+          metalness={0.65}
+          roughness={0.48}
+          transparent
+          opacity={0.92 * surfaceOpacity}
+        />
+      </instancedMesh>
+
+      {/* 2-Tier Riverbank & Park Trees (Canopy + Trunk) */}
+      <instancedMesh ref={treeRef} args={[undefined, undefined, trees.length]} castShadow>
+        <coneGeometry args={[1, 2.2, 7]} />
+        <meshStandardMaterial color="#0f766e" emissive="#064e3b" emissiveIntensity={0.18} roughness={0.88} transparent opacity={0.88 * surfaceOpacity} />
+      </instancedMesh>
+      <instancedMesh ref={trunkRef} args={[undefined, undefined, trees.length]}>
+        <cylinderGeometry args={[0.7, 1, 1, 6]} />
+        <meshStandardMaterial color="#451a03" roughness={0.95} transparent opacity={0.85 * surfaceOpacity} />
       </instancedMesh>
 
       {/* High-Voltage Transmission Towers & Catenary Lines (NW Power Corridor) */}

@@ -98,7 +98,7 @@ export const NodeDetailDrawer: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-cyan-500/25 bg-[#050c1b]/95 shadow-2xl backdrop-blur-xl">
+    <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[360px] flex-col border-l border-cyan-500/25 bg-[#050c1b]/95 shadow-2xl backdrop-blur-xl 2xl:max-w-[400px]">
       <div className="flex items-center justify-between border-b border-cyan-500/20 px-4 py-3.5">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">Asset Telemetry Inspector</div>

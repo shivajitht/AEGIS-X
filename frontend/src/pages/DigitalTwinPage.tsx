@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -70,6 +70,19 @@ export const DigitalTwinPage: React.FC = () => {
   const [cameraPreset, setCameraPreset] = useState<CameraPresetKey | null>(null);
   const [cameraPresetToken, setCameraPresetToken] = useState(0);
   const [playingSim, setPlayingSim] = useState(false);
+  const presetStripRef = useRef<HTMLDivElement>(null);
+  const assetStripRef = useRef<HTMLDivElement>(null);
+
+  const scrollStrip = (ref: React.RefObject<HTMLDivElement | null>, dir: -1 | 1) => {
+    const el = ref.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const step = Math.max(280, Math.round(el.clientWidth * 0.78));
+    let target = el.scrollLeft + dir * step;
+    if (dir > 0 && target >= maxScroll - 96) target = maxScroll;
+    if (dir < 0 && target <= 96) target = 0;
+    el.scrollTo({ left: Math.max(0, Math.min(maxScroll, target)), behavior: 'smooth' });
+  };
 
   // Real backend risk scores & SPOF sets for Risk Map overlay
   const [riskScores, setRiskScores] = useState<Record<string, number>>({});
@@ -109,18 +122,15 @@ export const DigitalTwinPage: React.FC = () => {
   useEffect(() => {
     if (!playingSim || !activeSimulation) return;
     const total = activeSimulation.timeline.length;
-    if (total <= 1) return;
-    const id = window.setInterval(() => {
-      setSimStepIndex((prev) => {
-        if (prev + 1 >= total) {
-          setPlayingSim(false);
-          return prev;
-        }
-        return prev + 1;
-      });
+    if (total <= 1 || simStepIndex + 1 >= total) {
+      setPlayingSim(false);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setSimStepIndex((prev) => Math.min(total - 1, prev + 1));
     }, 1250);
-    return () => window.clearInterval(id);
-  }, [playingSim, activeSimulation, setSimStepIndex]);
+    return () => window.clearTimeout(id);
+  }, [playingSim, activeSimulation, simStepIndex, setSimStepIndex]);
 
   const currentStep = activeSimulation?.timeline[simStepIndex] || null;
 
@@ -162,7 +172,11 @@ export const DigitalTwinPage: React.FC = () => {
   }, [nodes, edges, spofCodes, simNodeStatusOverrides]);
 
   return (
-    <div className="flex h-[calc(100vh-5.5rem)] flex-col gap-2.5">
+    <div
+      className={`flex min-h-[580px] h-[calc(100vh-5.5rem)] flex-col gap-2 transition-[padding] duration-200 ${
+        selectedNodeId ? 'lg:pr-[348px] 2xl:pr-[388px]' : ''
+      }`}
+    >
       <SectionHeader
         title="City-Scale 3D Digital Twin"
         badge={activeSimulation ? `Sim Sync: ${currentStep?.time_label || 'T+0'}` : visibleSummary}
@@ -276,12 +290,17 @@ export const DigitalTwinPage: React.FC = () => {
           cameraPresetToken={cameraPresetToken}
           reducedMotion={reducedMotion}
           showLabels={showLabels}
+          drawerDocked
         />
       </GlassCard>
 
       {/* Inline Simulation Timeline Scrubber (when active) */}
       {activeSimulation && currentStep && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-950/25 px-3 py-2 pr-44 text-xs backdrop-blur">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/35 bg-rose-950/25 px-3 py-2 text-xs backdrop-blur ${
+            selectedNodeId ? '' : 'pr-[180px]'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSimStepIndex(Math.max(0, simStepIndex - 1))}
@@ -314,40 +333,90 @@ export const DigitalTwinPage: React.FC = () => {
         </div>
       )}
 
-      {/* Camera Presets + Quick Asset Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          <Camera className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-          {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
-            <button
-              key={key}
-              onClick={() => triggerPreset(key)}
-              className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
-                cameraPreset === key
-                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
-                  : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-white'
-              }`}
-            >
-              {CAMERA_PRESETS[key].label}
-            </button>
-          ))}
+      {/* Responsive Camera Presets + Quick Asset Selector (with scroll buttons & floating-button clearance) */}
+      <div className="flex flex-col gap-1.5">
+        {/* Row A: Camera Presets */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 text-cyan-400">
+            <Camera className="h-3.5 w-3.5" />
+            <span className="hidden font-mono text-[9.5px] uppercase tracking-wider text-slate-400 xl:inline">Views</span>
+          </div>
+          <button
+            onClick={() => scrollStrip(presetStripRef, -1)}
+            className="shrink-0 rounded border border-slate-800 bg-slate-900/75 p-0.5 text-slate-400 hover:border-cyan-500/45 hover:text-cyan-200"
+            title="Scroll camera presets left"
+            aria-label="Scroll camera presets left"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <div
+            ref={presetStripRef}
+            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scroll-smooth pb-0.5 pr-3"
+          >
+            {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
+              <button
+                key={key}
+                onClick={() => triggerPreset(key)}
+                className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
+                  cameraPreset === key
+                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                    : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-white'
+                }`}
+              >
+                {CAMERA_PRESETS[key].label}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => scrollStrip(presetStripRef, 1)}
+            className="shrink-0 rounded border border-slate-800 bg-slate-900/75 p-0.5 text-slate-400 hover:border-cyan-500/45 hover:text-cyan-200"
+            title="Scroll camera presets right"
+            aria-label="Scroll camera presets right"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 pr-44">
-          <Tag className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-          {nodes.map((n) => (
-            <button
-              key={n.id}
-              onClick={() => setSelectedNodeId(n.id)}
-              className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px] transition ${
-                selectedNodeId === n.id
-                  ? 'border-cyan-400 bg-cyan-500/20 text-white'
-                  : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-white'
-              }`}
-            >
-              {n.code}
-            </button>
-          ))}
+        {/* Row B: Asset Selector Chips (right clearance reserves room for Activate AEGIS-X button) */}
+        <div className={`flex min-w-0 items-center gap-1.5 ${selectedNodeId ? '' : 'pr-[180px]'}`}>
+          <div className="flex shrink-0 items-center gap-1 text-slate-500">
+            <Tag className="h-3.5 w-3.5" />
+            <span className="hidden font-mono text-[9.5px] uppercase tracking-wider text-slate-400 xl:inline">Assets</span>
+          </div>
+          <button
+            onClick={() => scrollStrip(assetStripRef, -1)}
+            className="shrink-0 rounded border border-slate-800 bg-slate-900/75 p-0.5 text-slate-400 hover:border-cyan-500/45 hover:text-cyan-200"
+            title="Scroll asset chips left"
+            aria-label="Scroll asset chips left"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <div
+            ref={assetStripRef}
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scroll-smooth pb-0.5 pr-3"
+          >
+            {nodes.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => setSelectedNodeId(n.id)}
+                className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px] transition ${
+                  selectedNodeId === n.id
+                    ? 'border-cyan-400 bg-cyan-500/20 text-white'
+                    : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-cyan-500/40 hover:text-white'
+                }`}
+              >
+                {n.code}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => scrollStrip(assetStripRef, 1)}
+            className="shrink-0 rounded border border-slate-800 bg-slate-900/75 p-0.5 text-slate-400 hover:border-cyan-500/45 hover:text-cyan-200"
+            title="Scroll asset chips right"
+            aria-label="Scroll asset chips right"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     </div>

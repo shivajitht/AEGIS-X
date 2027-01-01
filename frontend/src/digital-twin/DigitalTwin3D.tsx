@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Grid, Html, OrbitControls, Stars } from '@react-three/drei';
+import { Environment, Grid, Html, Lightformer, OrbitControls, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { DepEdge, InfraNode, NodeStatus } from '../types';
@@ -12,9 +12,11 @@ import { HoloCityEnvironment } from './HoloCityEnvironment';
 import { CityDistricts } from './CityDistricts';
 import { UndergroundLayer } from './UndergroundLayer';
 import { DataStreamArc } from './DataStreams';
+import { createCityPBRTextures } from './pbrTextures';
 import {
   ASSET_FOOTPRINT_RADIUS,
   CAMERA_PRESETS,
+  CITY_DISTRICTS,
   CONNECTION_COLORS,
   classifyConnectionCategory,
   getLabelHeight,
@@ -44,6 +46,7 @@ interface DigitalTwin3DProps {
   compact?: boolean;
   reducedMotion?: boolean;
   showLabels?: boolean;
+  drawerDocked?: boolean;
 }
 
 function isWebGLAvailable(): boolean {
@@ -89,6 +92,7 @@ const HoloAssetNode: React.FC<{
   surfaceOpacity: number;
   selected: boolean;
   dimmed: boolean;
+  drawerOpen: boolean;
   showLabels: boolean;
   reducedMotion: boolean;
   onSelect: () => void;
@@ -103,6 +107,7 @@ const HoloAssetNode: React.FC<{
   surfaceOpacity,
   selected,
   dimmed,
+  drawerOpen,
   showLabels,
   reducedMotion,
   onSelect,
@@ -111,6 +116,9 @@ const HoloAssetNode: React.FC<{
   const ringRef = useRef<THREE.Mesh>(null);
   const shockRef = useRef<THREE.Mesh>(null);
   const selRingRef = useRef<THREE.Mesh>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
+  const labelProj = useMemo(() => new THREE.Vector3(), []);
+  const worldVec = useMemo(() => new THREE.Vector3(), []);
 
   const sectorColor = SECTOR_META[node.sector].color;
   const statusHex = STATUS_COLORS[effectiveStatus]?.hex || '#10B981';
@@ -138,30 +146,66 @@ const HoloAssetNode: React.FC<{
     reducedMotion
   );
 
+  const labelHeight = getLabelHeight(node);
+  const labelY = surfaceOpacity > 0.1 ? labelHeight * 1.18 : 1.4;
+  const padR = (ASSET_FOOTPRINT_RADIUS[node.code] || 3.8) + 0.6;
+  const shouldShowLabel = (showLabels && !dimmed) || hovered || selected || isCritical || isWarning;
+
   useFrame((state) => {
-    if (reducedMotion) return;
     const t = state.clock.getElapsedTime();
 
-    if (ringRef.current) {
-      const speed = isCritical ? 5.0 : isWarning ? 2.6 : 1.1;
-      const s = 1 + Math.sin(t * speed + node.id) * (isCritical ? 0.14 : 0.04);
-      ringRef.current.scale.set(s, s, 1);
+    if (!reducedMotion) {
+      if (ringRef.current) {
+        const speed = isCritical ? 5.0 : isWarning ? 2.6 : 1.1;
+        const s = 1 + Math.sin(t * speed + node.id) * (isCritical ? 0.14 : 0.04);
+        ringRef.current.scale.set(s, s, 1);
+      }
+      if (shockRef.current && (isCritical || isRecovery || (overlayMode === 'risk' && isSpof))) {
+        const cycle = (t * (isCritical ? 0.85 : 0.52) + node.id * 0.2) % 1;
+        const scale = 1.0 + cycle * 2.2;
+        shockRef.current.scale.set(scale, scale, 1);
+        (shockRef.current.material as THREE.MeshBasicMaterial).opacity =
+          (1 - cycle) * (isCritical ? 0.72 : 0.45) * surfaceOpacity;
+      }
+      if (selRingRef.current && selected) {
+        selRingRef.current.rotation.z = t * 0.85;
+      }
     }
-    if (shockRef.current && (isCritical || isRecovery || (overlayMode === 'risk' && isSpof))) {
-      const cycle = (t * (isCritical ? 0.85 : 0.52) + node.id * 0.2) % 1;
-      const scale = 1.0 + cycle * 2.2;
-      shockRef.current.scale.set(scale, scale, 1);
-      (shockRef.current.material as THREE.MeshBasicMaterial).opacity =
-        (1 - cycle) * (isCritical ? 0.72 : 0.45) * surfaceOpacity;
-    }
-    if (selRingRef.current && selected) {
-      selRingRef.current.rotation.z = t * 0.85;
+
+    // Zero-rerender HUD-exclusion & zoom-aware label fading
+    const el = labelRef.current;
+    if (el && shouldShowLabel) {
+      if (selected || hovered) {
+        if (el.style.opacity !== '1') el.style.opacity = '1';
+      } else {
+        worldVec.set(pos.x, labelY, pos.z);
+        const camDist = state.camera.position.distanceTo(worldVec);
+        labelProj.copy(worldVec).project(state.camera);
+        const nx = labelProj.x;
+        const ny = labelProj.y;
+        const w = state.size.width || 1000;
+        const drawerPx = window.innerWidth >= 1280 ? 384 : 344;
+        const drawerCutoffNdc = drawerOpen ? 1 - (2 * drawerPx) / Math.max(w, 640) : 1.05;
+
+        const offScreen = labelProj.z < -1 || labelProj.z > 1 || Math.abs(nx) > 0.94 || Math.abs(ny) > 0.88;
+        const inTopLeftHud = nx < -0.14 && ny > 0.72;
+        const inTopRightHud = nx > 0.54 && ny > 0.7;
+        const inBottomLeftHud = nx < -0.12 && ny < -0.66;
+        const inBottomRightHud = !drawerOpen && nx > 0.08 && ny < -0.68;
+        const inDrawer = drawerOpen && nx > drawerCutoffNdc - 0.06;
+
+        // Prioritize critical/warning labels; fade far-background normal labels at close range
+        const farInCloseUp = !isCritical && !isWarning && drawerOpen && camDist > 64;
+        let targetOp = '1';
+        if (offScreen || inTopLeftHud || inTopRightHud || inBottomLeftHud || inBottomRightHud || inDrawer || farInCloseUp) {
+          targetOp = '0';
+        } else if (!isCritical && !isWarning && camDist > 118) {
+          targetOp = '0.74';
+        }
+        if (el.style.opacity !== targetOp) el.style.opacity = targetOp;
+      }
     }
   });
-
-  const labelHeight = getLabelHeight(node);
-  const padR = (ASSET_FOOTPRINT_RADIUS[node.code] || 3.8) + 0.6;
-  const shouldShowLabel = (showLabels && !dimmed) || hovered || selected || isCritical;
 
   return (
     <group position={[pos.x, 0, pos.z]}>
@@ -237,33 +281,43 @@ const HoloAssetNode: React.FC<{
 
       {/* Intelligent Anti-Clutter Floating Identifier */}
       {shouldShowLabel && (
-        <Html position={[0, surfaceOpacity > 0.1 ? labelHeight * 1.18 : 1.4, 0]} center zIndexRange={[1, 10]} style={{ pointerEvents: 'none' }}>
+        <Html
+          position={[0, labelY, 0]}
+          center
+          zIndexRange={selected || hovered ? [10, 8] : isCritical || isWarning ? [7, 5] : [4, 1]}
+          style={{ pointerEvents: 'none' }}
+        >
           <div
-            className={`whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[9.5px] leading-tight tracking-wider backdrop-blur-md transition ${
-              selected || hovered
-                ? 'border-cyan-300 bg-[#021226]/95 text-cyan-100 shadow-glow'
-                : isCritical
-                ? 'border-rose-400/90 bg-rose-950/90 text-rose-100'
-                : isWarning
-                ? 'border-amber-400/80 bg-amber-950/85 text-amber-100'
-                : 'border-cyan-400/35 bg-[#020c1b]/80 text-cyan-100/90'
-            }`}
+            ref={labelRef}
+            className="flex flex-col items-center transition-opacity duration-200"
           >
-            <span style={{ color: padHex }}>◆</span> {node.code}
-            {overlayMode === 'risk' && riskScore !== null ? (
-              <span className="ml-1 opacity-90">R:{riskScore.toFixed(0)}{isSpof ? '!' : ''}</span>
-            ) : (
-              (hovered || selected || isCritical) && (
-                <span className="ml-1 opacity-85">{effectiveHealth.toFixed(0)}%</span>
-              )
+            <div
+              className={`whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[9.5px] leading-tight tracking-wider backdrop-blur-md transition ${
+                selected || hovered
+                  ? 'border-cyan-300 bg-[#021226]/95 text-cyan-100 shadow-glow'
+                  : isCritical
+                  ? 'border-rose-400/90 bg-rose-950/90 text-rose-100'
+                  : isWarning
+                  ? 'border-amber-400/80 bg-amber-950/85 text-amber-100'
+                  : 'border-cyan-400/35 bg-[#020c1b]/82 text-cyan-100/90'
+              }`}
+            >
+              <span style={{ color: padHex }}>◆</span> {node.code}
+              {overlayMode === 'risk' && riskScore !== null ? (
+                <span className="ml-1 opacity-90">R:{riskScore.toFixed(0)}{isSpof ? '!' : ''}</span>
+              ) : (
+                (hovered || selected || isCritical) && (
+                  <span className="ml-1 opacity-85">{effectiveHealth.toFixed(0)}%</span>
+                )
+              )}
+            </div>
+            {(hovered || selected) && (
+              <div className="mt-1 whitespace-nowrap rounded border border-cyan-500/35 bg-[#020c1b]/95 px-2 py-0.5 text-center text-[10px] text-slate-200">
+                {node.name} · <span style={{ color: sectorColor }}>{SECTOR_META[node.sector].short}</span>
+                {isSpof && <span className="ml-1 text-rose-300">· SPOF</span>}
+              </div>
             )}
           </div>
-          {(hovered || selected) && (
-            <div className="mt-1 whitespace-nowrap rounded border border-cyan-500/35 bg-[#020c1b]/95 px-2 py-0.5 text-center text-[10px] text-slate-200">
-              {node.name} · <span style={{ color: sectorColor }}>{SECTOR_META[node.sector].short}</span>
-              {isSpof && <span className="ml-1 text-rose-300">· SPOF</span>}
-            </div>
-          )}
         </Html>
       )}
     </group>
@@ -357,8 +411,12 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
   compact = false,
   reducedMotion = false,
   showLabels = true,
+  drawerDocked = false,
   resetToken,
 }) => {
+  const pbr = useMemo(() => createCityPBRTextures(), []);
+  useEffect(() => () => pbr.dispose(), [pbr]);
+
   const placedMap = useMemo(() => {
     const m = new Map<number, { x: number; z: number }>();
     nodes.forEach((n) => m.set(n.id, getPlacedPos(n)));
@@ -394,17 +452,47 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
     return null;
   }, [selectedNodeId, edges, nodes, overlayMode]);
 
+  const { size } = useThree();
+  const drawerOpen = Boolean(selectedNodeId) && !compact;
+  // When DigitalTwinPage reserves padding for the docked drawer on desktop (>=1024px),
+  // the canvas already excludes the drawer so we center cleanly without extra shift.
+  const drawerOverlaysCanvas = drawerOpen && (!drawerDocked || window.innerWidth < 1024);
+
   const { focusTarget, focusCam } = useMemo(() => {
     if (!selectedNodeId) return { focusTarget: null, focusCam: null };
     const pos = placedMap.get(selectedNodeId);
     const n = nodeMap.get(selectedNodeId);
     if (!pos || !n) return { focusTarget: null, focusCam: null };
-    const xOffset = compact ? 0 : 4.5;
-    return {
-      focusTarget: new THREE.Vector3(pos.x + xOffset, 2.4, pos.z),
-      focusCam: new THREE.Vector3(pos.x + xOffset + 14.0, 18.0, pos.z + 24.0),
-    };
-  }, [selectedNodeId, placedMap, nodeMap, compact]);
+
+    // Approach inward from the left-south on far-right (east) assets so buildings
+    // aren't framed tightly against the viewport edge.
+    const isEastSide = pos.x > 20;
+    const camOffset = isEastSide
+      ? new THREE.Vector3(-8.5, 17.5, 28.0)
+      : new THREE.Vector3(10.5, 17.5, 26.5);
+
+    const targetBase = new THREE.Vector3(pos.x, 2.5, pos.z);
+    if (!drawerOverlaysCanvas) {
+      return {
+        focusTarget: targetBase,
+        focusCam: targetBase.clone().add(camOffset),
+      };
+    }
+
+    // Fallback shift along camera-right when drawer overlays the canvas
+    const dist = camOffset.length();
+    const fovRad = THREE.MathUtils.degToRad(44);
+    const aspect = size.width / Math.max(size.height, 1);
+    const halfWidthWorld = dist * Math.tan(fovRad / 2) * aspect;
+    const drawerPx = window.innerWidth >= 1536 ? 384 : 344;
+    const overlapFrac = Math.min(0.46, drawerPx / Math.max(size.width, 640));
+
+    const forward = camOffset.clone().negate().normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    const focusTarget = targetBase.clone().addScaledVector(right, halfWidthWorld * overlapFrac);
+    const focusCam = focusTarget.clone().add(camOffset);
+    return { focusTarget, focusCam };
+  }, [selectedNodeId, placedMap, nodeMap, drawerOverlaysCanvas, size.width, size.height]);
 
   const surfaceOpacity = layerMode === 'underground' ? 0.14 : layerMode === 'combined' ? 0.72 : 1.0;
   const groundOpacity = layerMode === 'underground' ? 0.12 : layerMode === 'combined' ? 0.4 : 0.92;
@@ -413,13 +501,66 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
   return (
     <>
       <color attach="background" args={['#020816']} />
-      <fogExp2 attach="fog" args={['#02091a', 0.0038]} />
+      <fogExp2 attach="fog" args={['#02091a', 0.0034]} />
 
-      <ambientLight intensity={0.52} color="#38bdf8" />
-      <directionalLight position={[45, 78, 52]} intensity={1.08} color="#bae6fd" />
-      <pointLight position={[0, 38, 0]} intensity={2.2} color="#06b6d4" distance={150} />
-      <pointLight position={[-52, 24, -36]} intensity={1.3} color="#0ea5e9" distance={95} />
-      <pointLight position={[52, 24, 36]} intensity={1.3} color="#3b82f6" distance={95} />
+      {/* Procedural GPU HDRI Reflections (zero external assets) */}
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={1.6}
+          position={[0, 40, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[120, 120, 1]}
+          color="#bae6fd"
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.1}
+          position={[0, 14, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={110}
+          color="#38bdf8"
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.25}
+          position={[65, 16, 45]}
+          rotation={[0, -Math.PI * 0.72, 0]}
+          scale={[45, 18, 1]}
+          color="#fde68a"
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.0}
+          position={[-65, 18, -45]}
+          rotation={[0, Math.PI * 0.25, 0]}
+          scale={[48, 20, 1]}
+          color="#67e8f9"
+        />
+      </Environment>
+
+      {/* Cinematic Nighttime Lighting Rig with Real Shadow Casting */}
+      <hemisphereLight args={['#7dd3fc', '#0f172a', 0.72]} />
+      <directionalLight
+        position={[52, 84, 48]}
+        intensity={1.65}
+        color="#e0f2fe"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-85}
+        shadow-camera-right={85}
+        shadow-camera-top={85}
+        shadow-camera-bottom={-85}
+        shadow-camera-near={10}
+        shadow-camera-far={240}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.04}
+      />
+      {/* Warm amber urban fill light balancing cool cyan skyline */}
+      <directionalLight position={[-58, 34, 42]} intensity={0.48} color="#fcd34d" />
+      <pointLight position={[0, 38, 0]} intensity={2.4} color="#06b6d4" distance={155} />
+      <pointLight position={[-54, 24, -36]} intensity={1.4} color="#0ea5e9" distance={100} />
+      <pointLight position={[54, 24, 36]} intensity={1.35} color="#3b82f6" distance={100} />
 
       <Stars radius={190} depth={70} count={900} factor={2.6} saturation={0.35} fade speed={reducedMotion ? 0 : 0.14} />
 
@@ -438,16 +579,18 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
       />
 
       {/* Base Terrain & Central River */}
-      <HoloCityEnvironment reducedMotion={reducedMotion} groundOpacity={groundOpacity} />
+      <HoloCityEnvironment pbr={pbr} reducedMotion={reducedMotion} groundOpacity={groundOpacity} />
 
       {/* Planned Metropolitan Districts, Orthogonal Highways, Bridges, Skyline & Utility Towers */}
       {!compact && (
         <CityDistricts
           nodes={nodes}
           edges={edges}
+          pbr={pbr}
           surfaceOpacity={surfaceOpacity}
           overlayMode={overlayMode}
           showDistrictLabels={showLabels && layerMode !== 'underground'}
+          drawerOpen={drawerOverlaysCanvas}
           reducedMotion={reducedMotion}
         />
       )}
@@ -532,6 +675,7 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
             surfaceOpacity={surfaceOpacity}
             selected={selected}
             dimmed={dimmed}
+            drawerOpen={drawerOverlaysCanvas}
             showLabels={showLabels}
             reducedMotion={reducedMotion}
             onSelect={() => onSelectNode(node.id)}
@@ -595,24 +739,32 @@ export const DigitalTwin3D: React.FC<DigitalTwin3DProps> = (props) => {
         />
       }
     >
-      <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#020816]">
-        <Canvas
-          camera={{ position: props.compact ? [0, 84, 122] : [0, 74, 108], fov: 44, far: 480 }}
-          dpr={[1, 1.75]}
-          gl={{ antialias: true, powerPreference: 'high-performance' }}
-          onPointerMissed={() => props.onSelectNode(0)}
-        >
-          <SceneContent {...props} resetToken={resetToken} />
-        </Canvas>
+      <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#020816]" style={{ isolation: 'isolate' }}>
+        <div className="absolute inset-0 z-0">
+          <Canvas
+            shadows
+            camera={{ position: props.compact ? [0, 84, 122] : [0, 74, 108], fov: 44, far: 480 }}
+            dpr={[1, 1.75]}
+            gl={{
+              antialias: true,
+              powerPreference: 'high-performance',
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.15,
+            }}
+            onPointerMissed={() => props.onSelectNode(0)}
+          >
+            <SceneContent {...props} resetToken={resetToken} />
+          </Canvas>
+        </div>
 
-        {/* Holographic HUD corner readout */}
-        <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg border border-cyan-400/30 bg-[#020c1e]/85 px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-cyan-300 backdrop-blur">
+        {/* Holographic HUD corner readout (strictly above 3D Html labels) */}
+        <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-2 rounded-lg border border-cyan-400/30 bg-[#020c1e]/90 px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-cyan-300 backdrop-blur">
           <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-glow" />
           City Digital Twin · {props.nodes.length} Assets · {props.edges.length} Links · {(props.layerMode || 'surface').toUpperCase()}
         </div>
 
-        {/* Dynamic Legend */}
-        <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5">
+        {/* Dynamic Legend (strictly above 3D Html labels) */}
+        <div className="pointer-events-none absolute bottom-3 left-3 z-30 flex flex-wrap items-center gap-1.5">
           {props.overlayMode === 'dependency' || props.layerMode === 'underground' ? (
             (['power', 'water', 'transport', 'emergency'] as const).map((cat) => (
               <span
@@ -651,8 +803,35 @@ export const DigitalTwin3D: React.FC<DigitalTwin3DProps> = (props) => {
           )}
         </div>
 
-        {/* Camera & mode controls */}
-        <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
+        {/* Crisp Zero-Overlap District Zone Legend (strictly clear of 3D labels & buildings) */}
+        {!props.compact && props.showLabels !== false && !props.selectedNodeId && props.layerMode !== 'underground' && (
+          <div className="pointer-events-none absolute bottom-3 right-3 z-30 hidden flex-wrap items-center justify-end gap-1.5 lg:flex">
+            {CITY_DISTRICTS.map((d) => {
+              const shortLabel =
+                d.id === 'nw-power'
+                  ? 'NW · Power'
+                  : d.id === 'ne-water'
+                  ? 'NE · Water'
+                  : d.id === 'central-civic'
+                  ? 'Central · Civic'
+                  : d.id === 'sw-health'
+                  ? 'SW · Health'
+                  : 'SE · Transit';
+              return (
+                <span
+                  key={d.id}
+                  className="flex items-center gap-1 rounded-full border border-slate-700/70 bg-[#020c1e]/88 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-200 backdrop-blur"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: d.color }} />
+                  {shortLabel}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Camera & mode controls (strictly above 3D Html labels) */}
+        <div className="absolute right-3 top-3 z-30 flex items-center gap-1.5">
           <button
             onClick={() => {
               props.onSelectNode(0);

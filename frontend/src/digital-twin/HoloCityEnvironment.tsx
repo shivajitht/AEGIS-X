@@ -2,80 +2,88 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getRiverZ } from './metroLayout';
+import type { CityPBRTextures } from './pbrTextures';
 
 /**
- * Vast clean deep-navy holographic terrain foundation spanning the 148 x 120 metropolitan grid
- * with a gently winding central river channel flowing west-east beneath the 4 highway bridges.
+ * Upgraded PBR Metropolitan Terrain Foundation & Animated Reflective Nighttime River.
  */
 export const HoloCityEnvironment: React.FC<{
+  pbr: CityPBRTextures;
   reducedMotion: boolean;
   groundOpacity?: number;
-}> = ({ reducedMotion, groundOpacity = 0.92 }) => {
+}> = ({ pbr, reducedMotion, groundOpacity = 0.96 }) => {
   const sweepRef = useRef<THREE.Mesh>(null);
   const motesRef = useRef<THREE.Points>(null);
 
   const riverGeo = useMemo(() => {
     const pts: THREE.Vector3[] = [];
     for (let x = -84; x <= 84; x += 4) {
-      pts.push(new THREE.Vector3(x, 0.03, getRiverZ(x)));
+      pts.push(new THREE.Vector3(x, 0.04, getRiverZ(x)));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    return new THREE.TubeGeometry(curve, 96, 3.0, 8, false);
+    return new THREE.TubeGeometry(curve, 96, 3.1, 10, false);
   }, []);
   useEffect(() => () => riverGeo.dispose(), [riverGeo]);
 
   const motePositions = useMemo(() => {
-    const count = 260;
+    const count = 240;
     const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const a = (i * 2.39996) % (Math.PI * 2);
       const r = 8 + ((i * 11.13) % 72);
       arr[i * 3] = Math.cos(a) * r;
-      arr[i * 3 + 1] = ((i * 3.17) % 14) + 1.2;
+      arr[i * 3 + 1] = ((i * 3.17) % 14) + 1.4;
       arr[i * 3 + 2] = Math.sin(a) * r * 0.8;
     }
     return arr;
   }, []);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     if (reducedMotion) return;
     const t = state.clock.getElapsedTime();
     if (sweepRef.current) sweepRef.current.rotation.z = -t * 0.1;
     if (motesRef.current) motesRef.current.rotation.y = t * 0.008;
+    // Animate realistic river surface flow
+    pbr.waterRipple.offset.x = (pbr.waterRipple.offset.x + delta * 0.04) % 1;
   });
 
   return (
     <group>
-      {/* Expansive metropolitan terrain plane (fades cleanly for Underground cutaway) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
+      {/* Textured concrete metropolitan ground slab receiving real building shadows */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
         <planeGeometry args={[176, 144]} />
-        <meshBasicMaterial color="#020b1c" transparent opacity={groundOpacity} depthWrite={groundOpacity > 0.5} />
-      </mesh>
-
-      {/* Outer city boundary framing rectangle */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
-        <ringGeometry args={[76, 76.4, 4]} />
-        <meshBasicMaterial color="#0ea5e9" transparent opacity={0.14 * groundOpacity} side={THREE.DoubleSide} />
-      </mesh>
-
-      {/* Central holographic river channel flowing under TRN-02 & 3 arterial bridges */}
-      <mesh geometry={riverGeo} scale={[1, 0.03, 1]}>
-        <meshBasicMaterial
-          color="#0284c7"
+        <meshStandardMaterial
+          map={pbr.concrete}
+          color="#1e293b"
+          roughness={0.92}
+          metalness={0.08}
           transparent
-          opacity={0.34 * Math.max(0.25, groundOpacity)}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
+          opacity={groundOpacity}
+          depthWrite={groundOpacity > 0.5}
         />
       </mesh>
 
-      {/* Subtle large-scale radar sweep */}
-      <mesh ref={sweepRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
-        <ringGeometry args={[3, 74, 64, 1, 0, Math.PI / 12]} />
+      {/* Reflective Animated Nighttime River Channel */}
+      <mesh geometry={riverGeo} scale={[1, 0.035, 1]} receiveShadow>
+        <meshStandardMaterial
+          map={pbr.waterRipple}
+          color="#0ea5e9"
+          emissive="#0369a1"
+          emissiveIntensity={0.32}
+          metalness={0.86}
+          roughness={0.14}
+          transparent
+          opacity={0.92 * Math.max(0.28, groundOpacity)}
+        />
+      </mesh>
+
+      {/* Subtle holographic radar sweep */}
+      <mesh ref={sweepRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.1, 0]}>
+        <ringGeometry args={[3, 74, 64, 1, 0, Math.PI / 14]} />
         <meshBasicMaterial
           color="#22d3ee"
           transparent
-          opacity={0.035 * groundOpacity}
+          opacity={0.028 * groundOpacity}
           side={THREE.DoubleSide}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
@@ -89,9 +97,9 @@ export const HoloCityEnvironment: React.FC<{
         </bufferGeometry>
         <pointsMaterial
           color="#67e8f9"
-          size={0.18}
+          size={0.16}
           transparent
-          opacity={0.28}
+          opacity={0.22}
           sizeAttenuation
           blending={THREE.AdditiveBlending}
           depthWrite={false}

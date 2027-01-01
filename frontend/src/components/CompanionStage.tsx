@@ -166,7 +166,7 @@ export const CompanionStage: React.FC = () => {
     stopListening,
     stopSpeaking,
   } = useAI();
-  const { particleQuality, reducedMotion, selectedNodeId } = useSystem();
+  const { particleQuality, reducedMotion, selectedNodeId, activePage } = useSystem();
 
   const [input, setInput] = useState('');
   const [actionOverride, setActionOverride] = useState<RobotAction | null>(null);
@@ -261,13 +261,18 @@ export const CompanionStage: React.FC = () => {
 
   if (companionPhase === 'HIDDEN') {
     if (selectedNodeId) return null;
+    const compactPill = activePage === 'twin';
     return (
       <button
         onClick={() => summonCompanion(true)}
-        className="group fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full border border-cyan-400/60 bg-[#021120]/92 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-cyan-100 shadow-glow backdrop-blur-xl transition hover:border-cyan-200 hover:bg-cyan-950/75"
+        className={`group fixed z-40 flex items-center gap-2 rounded-full border border-cyan-400/60 bg-[#021120]/92 font-bold uppercase tracking-wider text-cyan-100 shadow-glow backdrop-blur-xl transition hover:border-cyan-200 hover:bg-cyan-950/75 ${
+          compactPill
+            ? 'bottom-3 right-4 px-3.5 py-1.5 text-[10px]'
+            : 'bottom-5 right-5 px-4 py-2.5 text-xs'
+        }`}
         title='Activate AEGIS-X Holographic Robot (or say "Hey Aegis")'
       >
-        <Cpu className="h-4 w-4 text-cyan-300 transition group-hover:scale-110" />
+        <Cpu className={`${compactPill ? 'h-3.5 w-3.5' : 'h-4 w-4'} text-cyan-300 transition group-hover:scale-110`} />
         <span>Activate AEGIS-X</span>
       </button>
     );

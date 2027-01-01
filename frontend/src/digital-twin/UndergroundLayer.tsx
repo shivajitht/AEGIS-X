@@ -119,44 +119,71 @@ export const UndergroundLayer: React.FC<{
         );
       })}
 
-      {/* Deep Metro Subway Bore + 2 Moving Glowing Trains */}
+      {/* Deep Metro Subway Bore + Ribbed Concrete Liner Rings + 2 Underground Stations + 2 Trains */}
       <mesh geometry={subwayGeo}>
-        <meshBasicMaterial color="#8b5cf6" wireframe transparent opacity={0.46} />
+        <meshStandardMaterial color="#4c1d95" emissive="#6d28d9" emissiveIntensity={0.32} roughness={0.62} metalness={0.35} transparent opacity={0.52} />
       </mesh>
+      {/* Underground Station Platforms below TRN-01 & HLT-01 */}
+      {[
+        { x: 33, z: 16, col: '#c4b5fd' },
+        { x: -33, z: 16, col: '#67e8f9' },
+        { x: 0, z: 16, col: '#93c5fd' },
+      ].map((st, idx) => (
+        <group key={idx} position={[st.x, -5.9, st.z]}>
+          <mesh>
+            <boxGeometry args={[6.4, 0.5, 3.2]} />
+            <meshStandardMaterial color="#334155" emissive={st.col} emissiveIntensity={0.28} metalness={0.55} roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 1.35, 0]}>
+            <boxGeometry args={[5.8, 0.14, 2.4]} />
+            <meshBasicMaterial color={st.col} transparent opacity={0.65} />
+          </mesh>
+        </group>
+      ))}
       <mesh ref={trainARef}>
-        <sphereGeometry args={[0.52, 10, 10]} />
+        <boxGeometry args={[2.4, 0.58, 0.65]} />
         <meshBasicMaterial color="#f3e8ff" blending={THREE.AdditiveBlending} />
       </mesh>
       <mesh ref={trainBRef}>
-        <sphereGeometry args={[0.52, 10, 10]} />
+        <boxGeometry args={[2.4, 0.58, 0.65]} />
         <meshBasicMaterial color="#67e8f9" blending={THREE.AdditiveBlending} />
       </mesh>
 
-      {/* Orthogonal Subterranean Utility Conduits */}
+      {/* Orthogonal Subterranean Utility Conduits with Pipe Junction Collars */}
       {conduits.map((c, i) => {
         const dimmed =
           (overlayMode === 'power' && c.cat !== 'power') ||
           (overlayMode === 'water' && c.cat !== 'water') ||
           (overlayMode === 'transport' && c.cat !== 'transport') ||
           (overlayMode === 'emergency' && c.cat !== 'emergency');
+        const midPt = c.curve.getPointAt(0.5);
         return (
           <React.Fragment key={c.id}>
             <mesh geometry={c.geo}>
-              <meshBasicMaterial
+              <meshStandardMaterial
                 color={c.color}
+                emissive={c.color}
+                emissiveIntensity={dimmed ? 0.08 : 0.36}
+                metalness={0.78}
+                roughness={0.28}
                 transparent
-                opacity={dimmed ? 0.08 : 0.65}
-                blending={THREE.AdditiveBlending}
-                depthWrite={false}
+                opacity={dimmed ? 0.12 : 0.88}
               />
             </mesh>
+            {/* Flanged maintenance junction collar */}
+            {!dimmed && (
+              <mesh position={[midPt.x, midPt.y, midPt.z]}>
+                <sphereGeometry args={[c.cat === 'water' ? 0.42 : 0.28, 10, 10]} />
+                <meshStandardMaterial color="#64748b" metalness={0.85} roughness={0.25} emissive={c.color} emissiveIntensity={0.22} />
+              </mesh>
+            )}
             {!dimmed && !reducedMotion && i % 2 === 0 && (
               <mesh
                 ref={(el) => {
                   pulseRefs.current[i] = el;
                 }}
               >
-                <sphereGeometry args={[0.24, 8, 8]} />
+                <sphereGeometry args={[0.26, 8, 8]} />
                 <meshBasicMaterial color="#ffffff" blending={THREE.AdditiveBlending} />
               </mesh>
             )}

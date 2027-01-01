@@ -143,7 +143,7 @@ const AppShell: React.FC = () => {
 
       <NodeDetailDrawer />
       <CompanionStage />
-      <ToastHost />
+      <ToastHost hasTopBanner={showThreatBanner} />
     </div>
   );
 };

@@ -224,11 +224,15 @@ export const ConfirmModal: React.FC<{
   );
 };
 
-export const ToastHost: React.FC = () => {
+export const ToastHost: React.FC<{ hasTopBanner?: boolean }> = ({ hasTopBanner = false }) => {
   const { toasts, dismissToast } = useSystem();
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div
+      className={`pointer-events-none fixed left-1/2 z-[60] flex w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2 transition-[top] duration-200 ${
+        hasTopBanner ? 'top-[7.75rem]' : 'top-[4.5rem]'
+      }`}
+    >
       {toasts.map((t) => {
         const iconMap = {
           success: <CheckCircle2 className="h-4 w-4 text-emerald-400" />,
@@ -245,7 +249,7 @@ export const ToastHost: React.FC = () => {
         return (
           <div
             key={t.id}
-            className={`glass-panel flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs text-slate-100 shadow-lg ${borderMap[t.type]}`}
+            className={`glass-panel pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs text-slate-100 shadow-lg ${borderMap[t.type]}`}
           >
             <div className="mt-0.5 shrink-0">{iconMap[t.type]}</div>
             <div className="flex-1 leading-relaxed">{t.message}</div>
