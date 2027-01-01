@@ -168,6 +168,8 @@ export interface VulnerabilityNode {
   district: string;
   vulnerability_score: number;
   vulnerability_level: 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
+  resilience_score?: number;
+  recovery_priority?: 'IMMEDIATE' | 'HIGH' | 'ROUTINE';
   in_degree: number;
   out_degree: number;
   betweenness_centrality: number;
@@ -181,6 +183,8 @@ export interface VulnerabilityNode {
 
 export interface VulnerabilityResponse {
   overall_vulnerability_index: number;
+  network_resilience_score?: number;
+  sector_resilience?: { sector: Sector; avg_resilience: number; node_count: number }[];
   total_nodes: number;
   total_edges: number;
   spof_count: number;

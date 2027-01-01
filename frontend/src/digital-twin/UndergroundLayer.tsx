@@ -149,6 +149,62 @@ export const UndergroundLayer: React.FC<{
         <meshBasicMaterial color="#67e8f9" blending={THREE.AdditiveBlending} />
       </mesh>
 
+      {/* Deep Sewage Interceptor Trunk Pipelines (y = -2.95) */}
+      {[
+        { pos: [0, -2.95, -24] as [number, number, number], size: [116, 0.34, 0.34] as [number, number, number] },
+        { pos: [0, -2.95, 29] as [number, number, number], size: [116, 0.34, 0.34] as [number, number, number] },
+      ].map((sw, idx) => (
+        <mesh key={`sewage-${idx}`} position={sw.pos}>
+          <boxGeometry args={sw.size} />
+          <meshStandardMaterial
+            color="#0f766e"
+            emissive="#14b8a6"
+            emissiveIntensity={overlayMode === 'water' ? 0.42 : 0.16}
+            metalness={0.72}
+            roughness={0.35}
+            transparent
+            opacity={0.72}
+          />
+        </mesh>
+      ))}
+
+      {/* Ribbed Concrete Underground Maintenance Chambers at Major Corridor Intersections */}
+      {[
+        [-46, -24],
+        [-20, -24],
+        [20, -24],
+        [46, 29],
+        [-20, 29],
+      ].map(([cx, cz], idx) => (
+        <group key={`chamber-${idx}`} position={[cx, -2.95, cz]}>
+          <mesh>
+            <cylinderGeometry args={[1.35, 1.45, 2.2, 16]} />
+            <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.5} emissive="#22d3ee" emissiveIntensity={0.14} transparent opacity={0.84} />
+          </mesh>
+          <mesh position={[0, 1.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.8, 1.28, 16]} />
+            <meshBasicMaterial color="#14b8a6" transparent opacity={0.55} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Subterranean Water Booster Pumping Stations beneath WTR-01 & WTR-03 */}
+      {[
+        [58, -43],
+        [33, -16],
+      ].map(([px, pz], idx) => (
+        <group key={`pump-${idx}`} position={[px, -2.2, pz]}>
+          <mesh>
+            <boxGeometry args={[3.4, 1.4, 2.8]} />
+            <meshStandardMaterial color="#0e7490" emissive="#06b6d4" emissiveIntensity={0.35} metalness={0.75} roughness={0.28} />
+          </mesh>
+          <mesh position={[0, 0.78, 0]}>
+            <boxGeometry args={[2.2, 0.16, 1.8]} />
+            <meshBasicMaterial color="#67e8f9" transparent opacity={0.7} />
+          </mesh>
+        </group>
+      ))}
+
       {/* Orthogonal Subterranean Utility Conduits with Pipe Junction Collars */}
       {conduits.map((c, i) => {
         const dimmed =

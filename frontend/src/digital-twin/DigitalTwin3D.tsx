@@ -324,7 +324,7 @@ const HoloAssetNode: React.FC<{
   );
 };
 
-/** Smooth camera controller handling both node focus & named city camera presets */
+/** Smooth cubic-ease camera controller handling node focus, overview & presets */
 const CameraRig: React.FC<{
   targetPos: THREE.Vector3 | null;
   goalCamPos: THREE.Vector3 | null;
@@ -336,44 +336,59 @@ const CameraRig: React.FC<{
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const animatingRef = useRef(false);
+  const animProgress = useRef(1);
+  const startCam = useRef(new THREE.Vector3(0, compact ? 96 : 76, compact ? 140 : 114));
+  const startTarget = useRef(new THREE.Vector3(0, 0, -2));
   const desiredTarget = useRef(new THREE.Vector3(0, 0, -2));
-  const desiredCam = useRef(new THREE.Vector3(0, compact ? 84 : 74, compact ? 122 : 108));
+  const desiredCam = useRef(new THREE.Vector3(0, compact ? 96 : 76, compact ? 140 : 114));
+
+  const beginTransition = (camGoal: THREE.Vector3, tgtGoal: THREE.Vector3) => {
+    startCam.current.copy(camera.position);
+    if (controlsRef.current) startTarget.current.copy(controlsRef.current.target);
+    desiredCam.current.copy(camGoal);
+    desiredTarget.current.copy(tgtGoal);
+    animProgress.current = 0;
+    animatingRef.current = true;
+  };
 
   useEffect(() => {
     if (targetPos && goalCamPos) {
-      desiredTarget.current.copy(targetPos);
-      desiredCam.current.copy(goalCamPos);
-      animatingRef.current = true;
+      beginTransition(goalCamPos, targetPos);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetPos, goalCamPos]);
 
   useEffect(() => {
     if (cameraPreset && cameraPresetToken > 0) {
       const p = CAMERA_PRESETS[cameraPreset];
-      desiredCam.current.set(p.pos[0], p.pos[1], p.pos[2]);
-      desiredTarget.current.set(p.target[0], p.target[1], p.target[2]);
-      animatingRef.current = true;
+      beginTransition(
+        new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]),
+        new THREE.Vector3(p.target[0], p.target[1], p.target[2])
+      );
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraPreset, cameraPresetToken]);
 
   useEffect(() => {
     if (resetToken > 0) {
-      desiredTarget.current.set(0, 0, -2);
-      desiredCam.current.set(0, compact ? 84 : 74, compact ? 122 : 108);
-      animatingRef.current = true;
+      beginTransition(
+        new THREE.Vector3(0, compact ? 96 : 76, compact ? 140 : 114),
+        new THREE.Vector3(0, 0, -2)
+      );
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetToken, compact]);
 
   useFrame((_state, delta) => {
     if (!animatingRef.current || !controlsRef.current) return;
-    const step = Math.min(1, delta * 3.8);
-    camera.position.lerp(desiredCam.current, step);
-    controlsRef.current.target.lerp(desiredTarget.current, step);
+    animProgress.current = Math.min(1, animProgress.current + Math.min(delta, 0.05) / 0.85);
+    const t = animProgress.current;
+    // Professional cubic ease-out curve
+    const ease = 1 - Math.pow(1 - t, 3);
+    camera.position.lerpVectors(startCam.current, desiredCam.current, ease);
+    controlsRef.current.target.lerpVectors(startTarget.current, desiredTarget.current, ease);
     controlsRef.current.update();
-    if (
-      camera.position.distanceTo(desiredCam.current) < 0.25 &&
-      controlsRef.current.target.distanceTo(desiredTarget.current) < 0.25
-    ) {
+    if (t >= 1) {
       animatingRef.current = false;
     }
   });
@@ -464,12 +479,12 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
     const n = nodeMap.get(selectedNodeId);
     if (!pos || !n) return { focusTarget: null, focusCam: null };
 
-    // Approach inward from the left-south on far-right (east) assets so buildings
-    // aren't framed tightly against the viewport edge.
+    // Balanced metropolitan hero framing (no jarring extreme close-up zoom!):
+    // keeps the selected complex, connected arcs, and surrounding skyline readable.
     const isEastSide = pos.x > 20;
     const camOffset = isEastSide
-      ? new THREE.Vector3(-8.5, 17.5, 28.0)
-      : new THREE.Vector3(10.5, 17.5, 26.5);
+      ? new THREE.Vector3(-20, 34, 54)
+      : new THREE.Vector3(22, 34, 52);
 
     const targetBase = new THREE.Vector3(pos.x, 2.5, pos.z);
     if (!drawerOverlaysCanvas) {
@@ -501,66 +516,67 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
   return (
     <>
       <color attach="background" args={['#020816']} />
-      <fogExp2 attach="fog" args={['#02091a', 0.0034]} />
+      <fogExp2 attach="fog" args={['#030b1c', 0.0029]} />
 
-      {/* Procedural GPU HDRI Reflections (zero external assets) */}
+      {/* Procedural GPU HDRI Reflections (cool dusk zenith + warm sodium city bounce) */}
       <Environment resolution={256} frames={1}>
         <Lightformer
           form="rect"
-          intensity={1.6}
-          position={[0, 40, 0]}
+          intensity={1.75}
+          position={[0, 42, 0]}
           rotation={[Math.PI / 2, 0, 0]}
-          scale={[120, 120, 1]}
-          color="#bae6fd"
+          scale={[130, 130, 1]}
+          color="#cfeafe"
         />
         <Lightformer
           form="ring"
-          intensity={1.1}
+          intensity={1.15}
           position={[0, 14, 0]}
           rotation={[Math.PI / 2, 0, 0]}
-          scale={110}
+          scale={115}
           color="#38bdf8"
         />
         <Lightformer
           form="rect"
-          intensity={1.25}
-          position={[65, 16, 45]}
+          intensity={1.15}
+          position={[68, 14, 48]}
           rotation={[0, -Math.PI * 0.72, 0]}
-          scale={[45, 18, 1]}
+          scale={[50, 16, 1]}
           color="#fde68a"
         />
         <Lightformer
           form="rect"
-          intensity={1.0}
-          position={[-65, 18, -45]}
+          intensity={0.95}
+          position={[-68, 16, -48]}
           rotation={[0, Math.PI * 0.25, 0]}
-          scale={[48, 20, 1]}
+          scale={[52, 18, 1]}
           color="#67e8f9"
         />
       </Environment>
 
-      {/* Cinematic Nighttime Lighting Rig with Real Shadow Casting */}
-      <hemisphereLight args={['#7dd3fc', '#0f172a', 0.72]} />
+      {/* Cinematic Nighttime Lighting Rig with Soft Directional Shadows */}
+      <hemisphereLight args={['#93c5fd', '#0f172a', 0.78]} />
       <directionalLight
-        position={[52, 84, 48]}
-        intensity={1.65}
+        position={[56, 88, 52]}
+        intensity={1.72}
         color="#e0f2fe"
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-85}
-        shadow-camera-right={85}
-        shadow-camera-top={85}
-        shadow-camera-bottom={-85}
+        shadow-radius={3}
+        shadow-camera-left={-88}
+        shadow-camera-right={88}
+        shadow-camera-top={88}
+        shadow-camera-bottom={-88}
         shadow-camera-near={10}
-        shadow-camera-far={240}
-        shadow-bias={-0.0004}
+        shadow-camera-far={250}
+        shadow-bias={-0.00035}
         shadow-normalBias={0.04}
       />
-      {/* Warm amber urban fill light balancing cool cyan skyline */}
-      <directionalLight position={[-58, 34, 42]} intensity={0.48} color="#fcd34d" />
-      <pointLight position={[0, 38, 0]} intensity={2.4} color="#06b6d4" distance={155} />
-      <pointLight position={[-54, 24, -36]} intensity={1.4} color="#0ea5e9" distance={100} />
-      <pointLight position={[54, 24, 36]} intensity={1.35} color="#3b82f6" distance={100} />
+      {/* Warm amber urban fill balancing cool cyan architectural glass */}
+      <directionalLight position={[-62, 36, 44]} intensity={0.44} color="#fcd34d" />
+      <pointLight position={[0, 42, 0]} intensity={2.2} color="#06b6d4" distance={165} />
+      <pointLight position={[-56, 26, -38]} intensity={1.25} color="#0ea5e9" distance={105} />
+      <pointLight position={[56, 26, 38]} intensity={1.2} color="#3b82f6" distance={105} />
 
       <Stars radius={190} depth={70} count={900} factor={2.6} saturation={0.35} fade speed={reducedMotion ? 0 : 0.14} />
 
@@ -581,19 +597,17 @@ const SceneContent: React.FC<DigitalTwin3DProps & { resetToken: number }> = ({
       {/* Base Terrain & Central River */}
       <HoloCityEnvironment pbr={pbr} reducedMotion={reducedMotion} groundOpacity={groundOpacity} />
 
-      {/* Planned Metropolitan Districts, Orthogonal Highways, Bridges, Skyline & Utility Towers */}
-      {!compact && (
-        <CityDistricts
-          nodes={nodes}
-          edges={edges}
-          pbr={pbr}
-          surfaceOpacity={surfaceOpacity}
-          overlayMode={overlayMode}
-          showDistrictLabels={showLabels && layerMode !== 'underground'}
-          drawerOpen={drawerOverlaysCanvas}
-          reducedMotion={reducedMotion}
-        />
-      )}
+      {/* Planned Metropolitan Districts, Orthogonal Highways, Bridges, Skyline, Railway & Utility Towers (shared across Digital Twin & Simulation!) */}
+      <CityDistricts
+        nodes={nodes}
+        edges={edges}
+        pbr={pbr}
+        surfaceOpacity={surfaceOpacity}
+        overlayMode={overlayMode}
+        showDistrictLabels={showLabels && !compact && layerMode !== 'underground'}
+        drawerOpen={drawerOverlaysCanvas}
+        reducedMotion={reducedMotion}
+      />
 
       {/* Aligned Subterranean Water Mains, HV Cable Ducts, Comms Fiber & Metro Subway Tunnel */}
       <UndergroundLayer
@@ -743,13 +757,13 @@ export const DigitalTwin3D: React.FC<DigitalTwin3DProps> = (props) => {
         <div className="absolute inset-0 z-0">
           <Canvas
             shadows
-            camera={{ position: props.compact ? [0, 84, 122] : [0, 74, 108], fov: 44, far: 480 }}
+            camera={{ position: props.compact ? [0, 96, 140] : [0, 76, 114], fov: 44, far: 560 }}
             dpr={[1, 1.75]}
             gl={{
               antialias: true,
               powerPreference: 'high-performance',
               toneMapping: THREE.ACESFilmicToneMapping,
-              toneMappingExposure: 1.15,
+              toneMappingExposure: 1.18,
             }}
             onPointerMissed={() => props.onSelectNode(0)}
           >

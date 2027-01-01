@@ -174,7 +174,7 @@ export const DigitalTwinPage: React.FC = () => {
   return (
     <div
       className={`flex min-h-[580px] h-[calc(100vh-5.5rem)] flex-col gap-2 transition-[padding] duration-200 ${
-        selectedNodeId ? 'lg:pr-[348px] 2xl:pr-[388px]' : ''
+        selectedNodeId ? 'lg:pr-[324px] 2xl:pr-[364px]' : ''
       }`}
     >
       <SectionHeader

@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertOctagon,
+  FileDown,
   GitCompare,
   Pause,
   Play,
+  RotateCcw,
+  ShieldCheck,
   SkipForward,
   Trash2,
   Box,
@@ -50,6 +53,8 @@ export const FailureSimulationPage: React.FC = () => {
   const [compareId, setCompareId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<number | null>(null);
 
@@ -120,6 +125,61 @@ export const FailureSimulationPage: React.FC = () => {
       pushToast('error', err.message);
     } finally {
       setRunning(false);
+    }
+  };
+
+  const handleCompareMitigation = async () => {
+    if (!initNodeId) return;
+    setComparing(true);
+    setPlaying(false);
+    soundEngine.play('scan');
+    try {
+      const baseName = name.trim() || 'Cascade Stress Scenario';
+      const [unmitigated, mitigated] = await Promise.all([
+        api.runSimulation({
+          name: `${baseName} (No Recovery)`,
+          initial_node_id: initNodeId,
+          severity,
+          recovery_enabled: false,
+          max_steps: 8,
+        }),
+        api.runSimulation({
+          name: `${baseName} (With Failover)`,
+          initial_node_id: initNodeId,
+          severity,
+          recovery_enabled: true,
+          max_steps: 8,
+        }),
+      ]);
+      setActiveSimulation(mitigated);
+      setCompareId(unmitigated.id);
+      setSimStepIndex(0);
+      setHistory((prev) => [mitigated, unmitigated, ...prev]);
+      setPlaying(true);
+      const savedCrit = Math.max(0, unmitigated.critical_affected - mitigated.critical_affected);
+      pushToast('success', `Mitigation comparison ready: failover prevented ${savedCrit} peak critical state(s).`);
+    } catch (err: any) {
+      pushToast('error', err.message);
+    } finally {
+      setComparing(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!activeSimulation) return;
+    setExporting(true);
+    try {
+      const rep = await api.generateReport({
+        title: `Simulation Report: ${activeSimulation.name}`,
+        report_type: 'simulation_brief',
+        include_simulation_id: activeSimulation.id,
+      });
+      await api.downloadReportBlob(rep.id, `${rep.report_code}.pdf`);
+      pushToast('success', `PDF report exported: ${rep.report_code}.pdf`);
+    } catch (err: any) {
+      pushToast('error', err.message);
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -220,16 +280,33 @@ export const FailureSimulationPage: React.FC = () => {
 
           <button
             onClick={handleRun}
-            disabled={running}
+            disabled={running || comparing}
             className="w-full rounded-lg bg-gradient-to-r from-rose-600 to-orange-600 px-4 py-2.5 text-sm font-semibold text-white shadow-glow-red transition hover:from-rose-500 hover:to-orange-500 disabled:opacity-60"
           >
             {running ? 'Propagating Cascade...' : 'Execute Cascade Simulation'}
           </button>
 
+          <button
+            onClick={handleCompareMitigation}
+            disabled={running || comparing}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 disabled:opacity-60"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-cyan-300" />
+            {comparing ? 'Comparing Strategies...' : 'Compare With vs. Without Recovery'}
+          </button>
+
           {activeSimulation && (
-            <div className="rounded-lg border border-cyan-500/20 bg-slate-950/60 p-3 text-xs text-slate-300">
+            <div className="space-y-2 rounded-lg border border-cyan-500/20 bg-slate-950/60 p-3 text-xs text-slate-300">
               <div className="font-semibold text-cyan-300">{activeSimulation.name}</div>
-              <p className="mt-1 leading-relaxed text-slate-400">{activeSimulation.summary}</p>
+              <p className="leading-relaxed text-slate-400">{activeSimulation.summary}</p>
+              <button
+                onClick={handleExportPdf}
+                disabled={exporting}
+                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-60"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                {exporting ? 'Generating PDF...' : 'Export Simulation PDF Report'}
+              </button>
             </div>
           )}
         </GlassCard>
@@ -254,7 +331,7 @@ export const FailureSimulationPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="h-[340px] w-full overflow-hidden rounded-xl border border-cyan-500/15">
+          <div className="h-[380px] w-full overflow-hidden rounded-xl border border-cyan-500/15 xl:h-[420px]">
             <DigitalTwin3D
               nodes={nodes}
               edges={edges}
@@ -262,6 +339,8 @@ export const FailureSimulationPage: React.FC = () => {
               onSelectNode={(id) => setSelectedNodeId(id || null)}
               statusOverrides={stepData?.node_statuses || null}
               healthOverrides={stepData?.node_healths || null}
+              overlayMode={activeSimulation ? 'simulation' : 'health'}
+              connectionLevel="standard"
               compact
               reducedMotion={reducedMotion}
               showLabels={false}
@@ -272,9 +351,21 @@ export const FailureSimulationPage: React.FC = () => {
           {activeSimulation && (
             <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
               <button
+                onClick={() => {
+                  setSimStepIndex(0);
+                  setPlaying(true);
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-700 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200"
+                title="Restart simulation playback"
+                aria-label="Restart simulation playback"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
                 onClick={() => setPlaying(!playing)}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30"
-                title={playing ? 'Pause' : 'Play'}
+                title={playing ? 'Pause' : simStepIndex > 0 ? 'Resume' : 'Play'}
+                aria-label={playing ? 'Pause simulation' : 'Play or resume simulation'}
               >
                 {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               </button>
@@ -301,6 +392,7 @@ export const FailureSimulationPage: React.FC = () => {
               </span>
               {stepData && (
                 <div className="flex gap-2 font-mono text-[11px]">
+                  <span className="text-slate-300">{activeSimulation.total_affected} Aff</span>
                   <span className="text-rose-400">{stepData.active_critical}C</span>
                   <span className="text-amber-400">{stepData.active_warning}W</span>
                   <span className="text-sky-400">{stepData.active_recovery}R</span>

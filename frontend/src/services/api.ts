@@ -51,7 +51,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     let message = `Request failed (${resp.status})`;
     try {
       const errBody = await resp.json();
-      message = errBody.detail || errBody.message || message;
+      if (typeof errBody.detail === 'string') {
+        message = errBody.detail;
+      } else if (Array.isArray(errBody.detail)) {
+        message = errBody.detail.map((e: any) => e?.msg || String(e)).join('; ');
+      } else {
+        message = errBody.message || message;
+      }
     } catch {
       // ignore non-json error body
     }

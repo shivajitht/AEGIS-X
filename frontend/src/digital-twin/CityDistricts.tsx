@@ -47,12 +47,16 @@ export const CityDistricts: React.FC<{
   void _showDistrictLabels;
   void _drawerOpen;
   const bldgRef = useRef<THREE.InstancedMesh>(null);
+  const setbackRef = useRef<THREE.InstancedMesh>(null);
   const crownRef = useRef<THREE.InstancedMesh>(null);
   const treeRef = useRef<THREE.InstancedMesh>(null);
   const trunkRef = useRef<THREE.InstancedMesh>(null);
   const carRef = useRef<THREE.InstancedMesh>(null);
   const poleRef = useRef<THREE.InstancedMesh>(null);
   const lampRef = useRef<THREE.InstancedMesh>(null);
+  const antennaRef = useRef<THREE.InstancedMesh>(null);
+  const crosswalkRef = useRef<THREE.InstancedMesh>(null);
+  const signalRef = useRef<THREE.InstancedMesh>(null);
   const relayRefs = useRef<(THREE.Mesh | null)[]>([]);
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -145,20 +149,42 @@ export const CityDistricts: React.FC<{
   useEffect(() => {
     const dummy = new THREE.Object3D();
     if (bldgRef.current) {
+      const facadeTints = ['#94a3b8', '#7c93ad', '#64748b', '#8896a6', '#7b8fa6'];
       cityBlocks.forEach((b, i) => {
         dummy.position.set(b.x, b.h / 2, b.z);
         dummy.scale.set(b.w, b.h, b.d);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         bldgRef.current!.setMatrixAt(i, dummy.matrix);
+        // Subtle architectural material/glass tint variation across skyline
+        bldgRef.current!.setColorAt(i, new THREE.Color(facadeTints[i % facadeTints.length]));
       });
       bldgRef.current.instanceMatrix.needsUpdate = true;
+      if (bldgRef.current.instanceColor) bldgRef.current.instanceColor.needsUpdate = true;
+    }
+    if (setbackRef.current) {
+      // Engineered upper architectural setbacks for taller skyscrapers (stops boxy repetition!)
+      cityBlocks.forEach((b, i) => {
+        if (b.h >= 2.8) {
+          const sh = 0.7 + (i % 3) * 0.35;
+          dummy.position.set(b.x, b.h + sh / 2 - 0.04, b.z);
+          dummy.scale.set(b.w * 0.74, sh, b.d * 0.74);
+        } else {
+          dummy.position.set(b.x, -100, b.z);
+          dummy.scale.set(0.001, 0.001, 0.001);
+        }
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        setbackRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      setbackRef.current.instanceMatrix.needsUpdate = true;
     }
     if (crownRef.current) {
-      // Rooftop mechanical penthouses & stepped crowns for architectural silhouette detail
+      // Rooftop mechanical penthouses & stepped crowns aligned on top of setbacks
       cityBlocks.forEach((b, i) => {
-        dummy.position.set(b.x, b.h + 0.24, b.z);
-        dummy.scale.set(b.w * 0.56, 0.48, b.d * 0.56);
+        const extra = b.h >= 2.8 ? 0.66 + (i % 3) * 0.35 : 0;
+        dummy.position.set(b.x, b.h + extra + 0.24, b.z);
+        dummy.scale.set(b.w * 0.5, 0.46, b.d * 0.5);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         crownRef.current!.setMatrixAt(i, dummy.matrix);
@@ -206,6 +232,45 @@ export const CityDistricts: React.FC<{
         lampRef.current!.setMatrixAt(idx++, dummy.matrix);
       });
       lampRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (antennaRef.current) {
+      cityBlocks.forEach((b, i) => {
+        const extra = b.h >= 2.8 ? 0.66 + (i % 3) * 0.35 : 0;
+        dummy.position.set(b.x + b.w * 0.12, b.h + extra + 0.48 + (i % 3 === 0 ? 0.55 : 0.28), b.z - b.d * 0.1);
+        dummy.scale.set(0.06, i % 3 === 0 ? 1.15 : 0.58, 0.06);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        antennaRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      antennaRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (crosswalkRef.current) {
+      // Subtle painted pedestrian zebra crosswalk stripes at major avenue intersections
+      let idx = 0;
+      intersections.forEach(([ix, iz]) => {
+        for (let s = -1; s <= 1; s++) {
+          dummy.position.set(ix + s * 0.65, 0.085, iz + 2.55);
+          dummy.scale.set(0.28, 0.02, 0.95);
+          dummy.rotation.set(0, 0, 0);
+          dummy.updateMatrix();
+          crosswalkRef.current!.setMatrixAt(idx++, dummy.matrix);
+        }
+      });
+      crosswalkRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (signalRef.current) {
+      let idx = 0;
+      intersections.forEach(([ix, iz], i) => {
+        dummy.position.set(ix + 2.4, 2.25, iz + 2.4);
+        dummy.scale.set(0.18, 0.36, 0.18);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        signalRef.current!.setMatrixAt(idx, dummy.matrix);
+        signalRef.current!.setColorAt(idx, new THREE.Color(i % 2 === 0 ? '#10b981' : '#f59e0b'));
+        idx++;
+      });
+      signalRef.current.instanceMatrix.needsUpdate = true;
+      if (signalRef.current.instanceColor) signalRef.current.instanceColor.needsUpdate = true;
     }
   }, [cityBlocks, trees, intersections]);
 
@@ -426,6 +491,15 @@ export const CityDistricts: React.FC<{
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial color="#fef08a" transparent opacity={0.92 * surfaceOpacity} />
       </instancedMesh>
+      {/* Intersection Traffic Signals & Pedestrian Crosswalk Stripes */}
+      <instancedMesh ref={signalRef} args={[undefined, undefined, intersections.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshBasicMaterial transparent opacity={0.9 * surfaceOpacity} />
+      </instancedMesh>
+      <instancedMesh ref={crosswalkRef} args={[undefined, undefined, intersections.length * 3]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshBasicMaterial color="#cbd5e1" transparent opacity={0.42 * surfaceOpacity} />
+      </instancedMesh>
 
       {/* Instanced Animated Highway Vehicles */}
       <instancedMesh ref={carRef} args={[undefined, undefined, vehicleRoutes.length]}>
@@ -438,23 +512,39 @@ export const CityDistricts: React.FC<{
         />
       </instancedMesh>
 
-      {/* Instanced Nighttime Curtain-Wall Glass City Skyline (Lit Windows + HDRI Reflections!) */}
+      {/* Instanced Nighttime Curtain-Wall Glass City Skyline (Lit Windows + Tint Variation + HDRI Reflections!) */}
       <instancedMesh ref={bldgRef} args={[undefined, undefined, cityBlocks.length]} castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
           map={pbr.glassFacadeColor}
           emissiveMap={pbr.glassFacadeEmissive}
           emissive="#ffffff"
-          emissiveIntensity={0.88}
-          color="#94a3b8"
+          emissiveIntensity={0.68}
+          color="#cbd5e1"
           transparent
-          opacity={0.92 * surfaceOpacity}
-          roughness={0.28}
-          metalness={0.72}
+          opacity={0.94 * surfaceOpacity}
+          roughness={0.24}
+          metalness={0.78}
         />
       </instancedMesh>
 
-      {/* Stepped Rooftop Mechanical Penthouses & Crowns */}
+      {/* Stepped Upper Architectural Setbacks (Manhattan/Tokyo Tower Silhouettes) */}
+      <instancedMesh ref={setbackRef} args={[undefined, undefined, cityBlocks.length]} castShadow receiveShadow>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial
+          map={pbr.glassFacadeColor}
+          emissiveMap={pbr.glassFacadeEmissive}
+          emissive="#ffffff"
+          emissiveIntensity={0.62}
+          color="#94a3b8"
+          transparent
+          opacity={0.94 * surfaceOpacity}
+          roughness={0.26}
+          metalness={0.76}
+        />
+      </instancedMesh>
+
+      {/* Stepped Rooftop Mechanical Penthouses, Crowns & Comm Antennas */}
       <instancedMesh ref={crownRef} args={[undefined, undefined, cityBlocks.length]} castShadow>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
@@ -465,6 +555,10 @@ export const CityDistricts: React.FC<{
           transparent
           opacity={0.92 * surfaceOpacity}
         />
+      </instancedMesh>
+      <instancedMesh ref={antennaRef} args={[undefined, undefined, cityBlocks.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.25} transparent opacity={0.82 * surfaceOpacity} />
       </instancedMesh>
 
       {/* 2-Tier Riverbank & Park Trees (Canopy + Trunk) */}
@@ -515,6 +609,33 @@ export const CityDistricts: React.FC<{
           />
         </group>
       ))}
+
+      {/* Surface Dual-Rail Metropolitan Railway Corridor (SE Transit Loop + Cross-City Spine) */}
+      <group position={[0, 0.14, 24.5]}>
+        <mesh position={[0, 0.04, -0.42]}>
+          <boxGeometry args={[124, 0.06, 0.12]} />
+          <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} emissive={focusTransport ? '#a78bfa' : '#38bdf8'} emissiveIntensity={focusTransport ? 0.55 : 0.18} />
+        </mesh>
+        <mesh position={[0, 0.04, 0.42]}>
+          <boxGeometry args={[124, 0.06, 0.12]} />
+          <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.22} emissive={focusTransport ? '#a78bfa' : '#38bdf8'} emissiveIntensity={focusTransport ? 0.55 : 0.18} />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
+          <planeGeometry args={[124, 1.55]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.95} metalness={0.1} transparent opacity={0.85 * surfaceOpacity} />
+        </mesh>
+      </group>
+
+      {/* Subtle Aviation Warning Beacons on Tallest Skyline Towers */}
+      {cityBlocks
+        .filter((b) => b.h >= 4.4)
+        .slice(0, 14)
+        .map((b, i) => (
+          <mesh key={`beacon-${i}`} position={[b.x, b.h + 0.62, b.z]}>
+            <sphereGeometry args={[0.12, 6, 6]} />
+            <meshBasicMaterial color={i % 3 === 0 ? '#fb7185' : '#38bdf8'} transparent opacity={0.82 * surfaceOpacity} />
+          </mesh>
+        ))}
 
       {/* Outer Perimeter Communication Relay Towers */}
       {relayTowers.map((rt, i) => (

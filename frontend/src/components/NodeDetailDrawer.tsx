@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   AlertOctagon,
   ArrowDownRight,
@@ -98,7 +99,12 @@ export const NodeDetailDrawer: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[360px] flex-col border-l border-cyan-500/25 bg-[#050c1b]/95 shadow-2xl backdrop-blur-xl 2xl:max-w-[400px]">
+    <motion.div
+      initial={{ x: 40, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[336px] flex-col border-l border-cyan-500/25 bg-[#050c1b]/95 shadow-2xl backdrop-blur-xl 2xl:max-w-[376px]"
+    >
       <div className="flex items-center justify-between border-b border-cyan-500/20 px-4 py-3.5">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-widest text-cyan-400">Asset Telemetry Inspector</div>
@@ -158,6 +164,44 @@ export const NodeDetailDrawer: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Maintenance & Resilience Advisory (derived from real telemetry & topology) */}
+            {(() => {
+              const incomingCnt = data.upstream.length;
+              const redundancy = incomingCnt >= 2 ? 18 : incomingCnt === 1 ? 8 : 14;
+              const headroom = Math.max(0, 100 - data.node.load_pct) / 100;
+              const resScore = Math.min(
+                99,
+                Math.max(10, Math.round(data.node.health_score * 0.4 + data.node.backup_capacity_pct * 0.24 + headroom * 18 + redundancy))
+              );
+              const maintTier =
+                data.node.status === 'CRITICAL' || data.node.health_score < 65
+                  ? 'Immediate Dispatch'
+                  : data.node.load_pct > 82 || data.node.health_score < 82
+                  ? 'Priority Inspection'
+                  : 'Routine Schedule';
+              const maintColor =
+                maintTier === 'Immediate Dispatch'
+                  ? 'text-rose-300 border-rose-500/35 bg-rose-950/20'
+                  : maintTier === 'Priority Inspection'
+                  ? 'text-amber-300 border-amber-500/35 bg-amber-950/20'
+                  : 'text-emerald-300 border-emerald-500/30 bg-emerald-950/15';
+              return (
+                <div className={`rounded-lg border px-3 py-2 text-[11px] ${maintColor}`}>
+                  <div className="flex items-center justify-between font-mono uppercase tracking-wider">
+                    <span>Resilience: <strong>{resScore}/100</strong></span>
+                    <span className="font-bold">{maintTier}</span>
+                  </div>
+                  <div className="mt-1 text-[10.5px] text-slate-300">
+                    {data.anomalies.length > 0
+                      ? `${data.anomalies.length} recent anomaly record(s) logged. Verify failover readiness.`
+                      : incomingCnt <= 1 && data.downstream.length > 0
+                      ? 'Single-source or root feeder — consider adding redundant upstream capacity.'
+                      : 'Nominal operating margin based on current simulated telemetry.'}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Quick actions */}
             <div className="grid grid-cols-3 gap-2">
@@ -307,6 +351,6 @@ export const NodeDetailDrawer: React.FC = () => {
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 };

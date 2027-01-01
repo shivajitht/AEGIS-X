@@ -15,15 +15,30 @@ export const HoloCityEnvironment: React.FC<{
   const sweepRef = useRef<THREE.Mesh>(null);
   const motesRef = useRef<THREE.Points>(null);
 
-  const riverGeo = useMemo(() => {
+  const { riverGeo, bankNorthGeo, bankSouthGeo } = useMemo(() => {
     const pts: THREE.Vector3[] = [];
+    const northPts: THREE.Vector3[] = [];
+    const southPts: THREE.Vector3[] = [];
     for (let x = -84; x <= 84; x += 4) {
-      pts.push(new THREE.Vector3(x, 0.04, getRiverZ(x)));
+      const rz = getRiverZ(x);
+      pts.push(new THREE.Vector3(x, 0.04, rz));
+      northPts.push(new THREE.Vector3(x, 0.14, rz - 3.35));
+      southPts.push(new THREE.Vector3(x, 0.14, rz + 3.35));
     }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    return new THREE.TubeGeometry(curve, 96, 3.1, 10, false);
+    return {
+      riverGeo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 96, 3.1, 10, false),
+      bankNorthGeo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(northPts), 96, 0.34, 6, false),
+      bankSouthGeo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(southPts), 96, 0.34, 6, false),
+    };
   }, []);
-  useEffect(() => () => riverGeo.dispose(), [riverGeo]);
+  useEffect(
+    () => () => {
+      riverGeo.dispose();
+      bankNorthGeo.dispose();
+      bankSouthGeo.dispose();
+    },
+    [riverGeo, bankNorthGeo, bankSouthGeo]
+  );
 
   const motePositions = useMemo(() => {
     const count = 240;
@@ -63,17 +78,39 @@ export const HoloCityEnvironment: React.FC<{
         />
       </mesh>
 
+      {/* Engineered Concrete Riverbank Seawall Embankments */}
+      <mesh geometry={bankNorthGeo} scale={[1, 0.65, 1]} receiveShadow>
+        <meshStandardMaterial
+          map={pbr.concrete}
+          color="#475569"
+          roughness={0.84}
+          metalness={0.18}
+          transparent
+          opacity={0.9 * Math.max(0.28, groundOpacity)}
+        />
+      </mesh>
+      <mesh geometry={bankSouthGeo} scale={[1, 0.65, 1]} receiveShadow>
+        <meshStandardMaterial
+          map={pbr.concrete}
+          color="#475569"
+          roughness={0.84}
+          metalness={0.18}
+          transparent
+          opacity={0.9 * Math.max(0.28, groundOpacity)}
+        />
+      </mesh>
+
       {/* Reflective Animated Nighttime River Channel */}
       <mesh geometry={riverGeo} scale={[1, 0.035, 1]} receiveShadow>
         <meshStandardMaterial
           map={pbr.waterRipple}
-          color="#0ea5e9"
-          emissive="#0369a1"
-          emissiveIntensity={0.32}
-          metalness={0.86}
-          roughness={0.14}
+          color="#0284c7"
+          emissive="#042c47"
+          emissiveIntensity={0.34}
+          metalness={0.9}
+          roughness={0.12}
           transparent
-          opacity={0.92 * Math.max(0.28, groundOpacity)}
+          opacity={0.94 * Math.max(0.28, groundOpacity)}
         />
       </mesh>
 

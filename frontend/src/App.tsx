@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SystemProvider, useSystem } from './contexts/SystemContext';
@@ -13,17 +13,19 @@ import { StartupSequence } from './components/StartupSequence';
 import { CompanionStage } from './components/CompanionStage';
 
 import { LoginPage } from './pages/LoginPage';
-import { CommandCentrePage } from './pages/CommandCentrePage';
-import { DigitalTwinPage } from './pages/DigitalTwinPage';
-import { MonitoringPage } from './pages/MonitoringPage';
-import { AnomalyDetectionPage } from './pages/AnomalyDetectionPage';
-import { PredictiveIntelligencePage } from './pages/PredictiveIntelligencePage';
-import { FailureSimulationPage } from './pages/FailureSimulationPage';
-import { VulnerabilityAnalysisPage } from './pages/VulnerabilityAnalysisPage';
-import { ResourceOptimizationPage } from './pages/ResourceOptimizationPage';
-import { IncidentManagementPage } from './pages/IncidentManagementPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { SettingsPage } from './pages/SettingsPage';
+
+// Route-level code splitting for faster initial load & leaner entry chunk
+const CommandCentrePage = lazy(() => import('./pages/CommandCentrePage').then((m) => ({ default: m.CommandCentrePage })));
+const DigitalTwinPage = lazy(() => import('./pages/DigitalTwinPage').then((m) => ({ default: m.DigitalTwinPage })));
+const MonitoringPage = lazy(() => import('./pages/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
+const AnomalyDetectionPage = lazy(() => import('./pages/AnomalyDetectionPage').then((m) => ({ default: m.AnomalyDetectionPage })));
+const PredictiveIntelligencePage = lazy(() => import('./pages/PredictiveIntelligencePage').then((m) => ({ default: m.PredictiveIntelligencePage })));
+const FailureSimulationPage = lazy(() => import('./pages/FailureSimulationPage').then((m) => ({ default: m.FailureSimulationPage })));
+const VulnerabilityAnalysisPage = lazy(() => import('./pages/VulnerabilityAnalysisPage').then((m) => ({ default: m.VulnerabilityAnalysisPage })));
+const ResourceOptimizationPage = lazy(() => import('./pages/ResourceOptimizationPage').then((m) => ({ default: m.ResourceOptimizationPage })));
+const IncidentManagementPage = lazy(() => import('./pages/IncidentManagementPage').then((m) => ({ default: m.IncidentManagementPage })));
+const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const AppShell: React.FC = () => {
   const { user, loading } = useAuth();
@@ -126,17 +128,19 @@ const AppShell: React.FC = () => {
             onDismiss={() => setBannerDismissedKey(alertKey)}
           />
           <main className="flex-1 overflow-y-auto p-4 md:p-6">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activePage}
-                initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reducedMotion ? undefined : { opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
-              >
-                {renderPage()}
-              </motion.div>
-            </AnimatePresence>
+            <Suspense fallback={<LoadingState message="Loading module..." />}>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activePage}
+                  initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reducedMotion ? undefined : { opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                >
+                  {renderPage()}
+                </motion.div>
+              </AnimatePresence>
+            </Suspense>
           </main>
         </div>
       </div>
